@@ -202,6 +202,7 @@ def main():
     }
 
     out_path = os.path.normpath(OUT)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(cache, f, ensure_ascii=False, separators=(',', ':'))
 
