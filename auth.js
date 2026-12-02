@@ -6,7 +6,11 @@ const subs = [];
 let current = null;
 
 function parse(t) {
-  try { return JSON.parse(atob(t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; }
+  try {
+    // payload — UTF-8 в base64url: atob даёт «байтовую» строку, её нужно декодировать (иначе кириллица портится)
+    const bin = atob(t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+  } catch { return null; }
 }
 function store(t) { try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch {} }
 function stored() { try { return localStorage.getItem(KEY); } catch { return null; } }
