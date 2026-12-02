@@ -181,7 +181,7 @@ input[type=date] { padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px
         <path d="M7 20 Q7 25 12 25"/>
         <circle cx="12" cy="25" r="1.2" fill="rgba(255,255,255,.85)" stroke="none"/>
       </svg>
-      <div class="hdr-name"><h1>Отчёт колл-центра</h1><span class="hdr-ver" id="appver" title="Версия страницы">v.2-021226</span></div>
+      <div class="hdr-name"><h1>Отчёт колл-центра</h1><span class="hdr-ver" id="appver" title="Версия страницы">v.3-021226</span></div>
     </div>
   </div>
   <div class="hdr-user" id="hdrUser" style="display:none">
@@ -273,11 +273,6 @@ function showLogin() {
   document.getElementById('authOverlay').style.display = 'flex';
   document.getElementById('hdrUser').style.display = 'none';
 }
-
-PF.onChange(user => {
-  if (user) showDashboard(user);
-  else showLogin();
-});
 
 const TOKEN = window.PLANFIX_TOKEN || '';
 const BASE  = 'https://seppra.planfix.ru/rest';
@@ -1047,7 +1042,13 @@ Object.assign(window, {
   closePeriodDropdown
 });
 
-// Авторизация и запуск отчёта выполняются через onAuthStateChanged выше.
+// Запуск после объявления всех переменных и функций: PF.onChange вызывает колбэк сразу,
+// и showDashboard -> setPeriod обращается к let-переменным (иначе ReferenceError и мёртвая страница).
+PF.onChange(user => {
+  if (user) showDashboard(user);
+  else showLogin();
+});
+
 </script>
 </body>
 </html>
