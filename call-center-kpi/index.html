@@ -12,7 +12,8 @@ header { background: #64748b; color: #fff; padding: 10px 20px; display: flex; al
 .hdr-left { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 .hdr-title { display: flex; align-items: center; gap: 9px; }
 .hdr-title h1 { font-size: 17px; font-weight: 600; white-space: nowrap; }
-.hdr-ver { font-size: 11px; opacity: .6; font-weight: 400; white-space: nowrap; align-self: flex-end; padding-bottom: 2px; }
+.hdr-name { display: flex; align-items: baseline; gap: 8px; }
+.hdr-ver { font-size: 11px; opacity: .6; font-weight: 400; white-space: nowrap; }
 .hdr-sub { font-size: 11px; opacity: .65; margin-top: 2px; padding-left: 37px; }
 .hdr-right { display: none; }
 /* Toolbar */
@@ -180,8 +181,7 @@ input[type=date] { padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px
         <path d="M7 20 Q7 25 12 25"/>
         <circle cx="12" cy="25" r="1.2" fill="rgba(255,255,255,.85)" stroke="none"/>
       </svg>
-      <h1>Отчёт колл-центра</h1>
-      <span class="hdr-ver" id="appver" title="Версия страницы">v.1-021226</span>
+      <div class="hdr-name"><h1>Отчёт колл-центра</h1><span class="hdr-ver" id="appver" title="Версия страницы">v.2-021226</span></div>
     </div>
   </div>
   <div class="hdr-user" id="hdrUser" style="display:none">

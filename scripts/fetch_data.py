@@ -3,7 +3,8 @@
 Fetches all Seppra data from Planfix and saves to data/cache.json.
 Run locally or via GitHub Actions.
 """
-import json, os, ssl, urllib.request, urllib.parse, time
+import json, os, ssl, urllib.request, urllib.parse, urllib.error, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 TOKEN = os.environ.get('PLANFIX_TOKEN')
@@ -24,8 +25,18 @@ def api(path, body=None):
         'Authorization': f'Bearer {TOKEN}',
         'Content-Type': 'application/json'
     }, method='POST' if body is not None else 'GET')
-    with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-        return json.loads(r.read())
+    # Повтор при сетевых сбоях/лимитах (429, 5xx) — при параллельной загрузке они возможны.
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if attempt == 3 or (e.code != 429 and e.code < 500):
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+        time.sleep(1.5 * (attempt + 1))
 
 def fetch_lids():
     """
@@ -76,28 +87,33 @@ def fetch_lids():
     return lids, task_managers
 
 def fetch_requests(lids):
+    """Параллельно (8 потоков) тянет даты КП/номинации по каждому запросу."""
     req_ids = list({r['id'] for l in lids for r in l['requests']})
     requests = {}
-    CONC = 8
     print(f'  Fetching {len(req_ids)} requests...')
-    for i in range(0, len(req_ids), CONC):
-        chunk = req_ids[i:i+CONC]
-        for rid in chunk:
-            try:
-                r = api(f'task/{rid}?fields=id,dateTime,33420,33534')
-                t = r.get('task')
-                if t:
-                    cfd = {f['field']['id']: f for f in (t.get('customFieldData') or [])}
-                    requests[str(t['id'])] = {
-                        'created': (t.get('dateTime') or {}).get('datetime', ''),
-                        'kpDate':  (cfd.get(33420, {}).get('value') or {}).get('datetime', ''),
-                        'nomDate': (cfd.get(33534, {}).get('value') or {}).get('datetime', ''),
-                    }
-            except Exception as e:
-                print(f'    Request {rid} error: {e}')
-        if i % 40 == 0:
-            print(f'  Requests: {i+len(chunk)}/{len(req_ids)}')
-        time.sleep(0.05)
+
+    def one(rid):
+        try:
+            r = api(f'task/{rid}?fields=id,dateTime,33420,33534')
+        except Exception as e:
+            print(f'    Request {rid} error: {e}')
+            return None
+        t = r.get('task')
+        if not t:
+            return None
+        cfd = {f['field']['id']: f for f in (t.get('customFieldData') or [])}
+        return str(t['id']), {
+            'created': (t.get('dateTime') or {}).get('datetime', ''),
+            'kpDate':  (cfd.get(33420, {}).get('value') or {}).get('datetime', ''),
+            'nomDate': (cfd.get(33534, {}).get('value') or {}).get('datetime', ''),
+        }
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for n, res in enumerate(pool.map(one, req_ids), 1):
+            if res:
+                requests[res[0]] = res[1]
+            if n % 500 == 0:
+                print(f'  Requests: {n}/{len(req_ids)}')
     return requests
 
 # Без фильтра по дате Planfix API отдаёт неполный список entry (проверено:
@@ -183,17 +199,18 @@ def fetch_calls():
     return calls
 
 def main():
-    print('=== Fetching LIDs ===')
-    lids, task_managers = fetch_lids()
+    # ЛИДы, Касания и Звонки не зависят друг от друга — грузим одновременно.
+    print('=== Fetching LIDs, Kasaniya, Calls (parallel) ===')
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_lids = pool.submit(fetch_lids)
+        f_kas = pool.submit(fetch_kasaniya)
+        f_calls = pool.submit(fetch_calls)
+        lids, task_managers = f_lids.result()
+        kasaniya = f_kas.result()
+        calls = f_calls.result()
 
     print('=== Fetching Requests ===')
     requests = fetch_requests(lids)
-
-    print('=== Fetching Kasaniya ===')
-    kasaniya = fetch_kasaniya()
-
-    print('=== Fetching Calls ===')
-    calls = fetch_calls()
 
     updated = datetime.now(timezone.utc).strftime('%d.%m.%Y %H:%M UTC')
     cache = {
