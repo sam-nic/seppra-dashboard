@@ -41,7 +41,7 @@ check('ПЛД: две позиции согласованы, ok', r.status === '
 r = parseCalc(toBuf(inj([{ id: 'К-1', vol: 10000, mh: 500, vm: 250000 }], [30])));
 check('ПЛД: маржа на листе и в Overview расходятся, ошибка', r.status === 'error' && /не совпадает/.test(r.errors[0].msg), r.errors[0].msg);
 r = parseCalc(toBuf(inj([{ id: 'К-1', vol: 10000, mh: 500, vm: 250000 }, { id: 'К-1', vol: 5000, mh: 200, vm: 100000 }], [25, 20])));
-check('ПЛД: повтор номера детали, ошибка', r.status === 'error' && /повторяется/.test(r.errors.map((e) => e.msg).join()), r.errors[0].msg);
+check('ПЛД: повтор номера детали, ошибка', r.status === 'error' && /встречается выше/.test(r.errors.map((e) => e.msg).join()), r.errors[0].msg);
 r = parseCalc(toBuf(inj([{ id: 'К-1', vol: 10000, mh: 0, vm: 250000 }], [25])));
 check('ПЛД: нулевые машино-часы, ошибка', r.status === 'error');
 console.log(`\nпройдено ${pass}, не пройдено ${fail}`); process.exit(fail ? 1 : 0);
