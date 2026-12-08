@@ -48,7 +48,7 @@ function cellByRef(wb, ref) {
 // Актуальные шаблоны: называем их прямо, когда файл сделан по старому.
 export const LATEST_TEMPLATES = {
   'ПМО': 'шаблон калькуляции ПМО версии 3.3',
-  'ПЛД': 'шаблон калькуляции ПЛД от 17.11.2026 (файл «FS_CLC_Injection_new ver.17112026»)',
+  'ПЛД': 'шаблон калькуляции ПЛД от 08.12.2026 (файл «FS_CLC_Injection_ver. 08122026»)',
 };
 
 /** Что лежит в ячейке, по-человечески: «пустая», «равна 0», «содержит текст …». */
@@ -62,7 +62,7 @@ export function describeCell(c) {
   return `содержит текст «${String(v).slice(0, 40)}»`;
 }
 /** «лист «Calc_2», ячейка J22» */
-export const where = (sheet, addr) => `лист «${sheet}», ячейка ${addr}`;
+export const where = (sheet, addr) => `лист «${sheet}», ${/^столбец/.test(addr) ? addr : `ячейка ${addr}`}`;
 
 /** Откуда на самом деле берётся значение ячейки: имя (Price_1) или VLOOKUP в другой лист.
  *  Возвращает { sheet, addr, cell } исходной ячейки или саму ячейку, если источник не распознан. */
@@ -83,6 +83,8 @@ function sourceOf(wb, sheet, addr, globalNames) {
         const k = tws[`${vl[4]}${r}`];
         if (k && k.v == key) return { sheet: vl[3], addr: `${col}${r}`, cell: tws[`${col}${r}`] };
       }
+      // строку не нашли (например, номера не пересчитаны) — хотя бы лист и столбец
+      if (key !== undefined && key !== '') return { sheet: vl[3], addr: `столбец ${col}, строка № ${key}`, cell: c };
     }
     return self;
   }
@@ -323,6 +325,39 @@ function parseCalcRaw(input) {
 //     ВМ в год = «Маржа, ₽/шт» × «Год. объём».
 // Имена: Margin_N (₽/шт, Calc_N!J22) используем для контроля: Margin_N × объём ≈ ВМ в год.
 // Часы: машино-часы (столбец «Маш-ч/год»), подтверждено Владимиром 20.11.2026.
+/** Лист BOM шаблона ПЛД 08.12.2026: есть ли столбец «Make / Buy» и строки, не прошедшие «Проверку BOM». */
+function bomInfo(wb) {
+  const ws = wb.Sheets.BOM;
+  const out = { makeBuy: false, bad: [] };
+  if (!ws || !ws['!ref']) return out;
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  const norm = (v) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  let hr = -1; const c = {};
+  for (let r = 0; r <= Math.min(range.e.r, 10) && hr < 0; r++) {
+    for (let k = 0; k <= Math.min(range.e.c, 60); k++) {
+      const t = norm(ws[XLSX.utils.encode_cell({ r, c: k })]?.v);
+      if (t === 'make / buy' || t === 'make/buy') { c.mb = k; hr = r; }
+      else if (t === 'проверка bom') c.check = k;
+      else if (t === 'название (рус)') c.name = k;
+      else if (t === 'номер детали') c.id = k;
+    }
+  }
+  if (hr < 0) return out;
+  out.makeBuy = true;
+  if (c.check === undefined) return out;
+  for (let r = hr + 1; r <= range.e.r; r++) {
+    const st = ws[XLSX.utils.encode_cell({ r, c: c.check })];
+    const v = st && st.v;
+    if (v === undefined || v === null || v === '' || norm(v) === 'готово') continue;
+    const name = c.name !== undefined ? ws[XLSX.utils.encode_cell({ r, c: c.name })]?.v : '';
+    const id = c.id !== undefined ? ws[XLSX.utils.encode_cell({ r, c: c.id })]?.v : '';
+    const mb = norm(ws[XLSX.utils.encode_cell({ r, c: c.mb })]?.v);
+    out.bad.push({ row: r + 1, addr: XLSX.utils.encode_cell({ r, c: c.check }), status: String(v).trim(),
+      title: [name, id].filter((x) => x !== undefined && x !== null && x !== '' && x !== 0).join(' '), make: mb !== 'buy' });
+  }
+  return out;
+}
+
 function findInjectionTable(ov) {
   const norm = (v) => String(v ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
   const range = XLSX.utils.decode_range(ov['!ref'] || 'A1:A1');
@@ -337,7 +372,8 @@ function findInjectionTable(ov) {
       else if (/номер детали/.test(t)) cols.id ??= L;
       else if (/^описание/.test(t)) cols.descr ??= L;
       else if (/объ[её]м/.test(t)) cols.vol ??= L;
-      else if (/маш.*ч/.test(t)) cols.mh ??= L;
+      else if (/^маш.*ч.*год/.test(t)) cols.mh ??= L;
+      else if (/^вм литья/.test(t)) cols.throughput ??= L;
       else if (/валовая маржа/.test(t)) cols.vm ??= L;
       else if (/^маржа,.*шт/.test(t)) cols.marginPc ??= L;
     }
@@ -361,16 +397,27 @@ function parseInjection(wb, result) {
     return finishMsgs(result);
   }
   const { headerRow, cols } = table;
-  result.layout = cols.vm ? 'injection-17112026' : 'injection-early';
-  result.templateLabel = cols.vm ? 'шаблон ПЛД от 17.11.2026' : 'старый шаблон ПЛД';
-  if (!cols.vm) result.warnings.push({ code: 'old-template',
-    msg: `Файл сделан по старому шаблону ПЛД. Нужен ${LATEST_TEMPLATES['ПЛД']}. Старый шаблон пока принимается (маржа за год считается как «маржа на штуку × годовой объём»), но новые расчёты делайте в актуальном.` });
+  const bom = bomInfo(wb);
+  // Редакции шаблона ПЛД: 08.12.2026 — в BOM есть «Make / Buy», в Overview только Make-изделия;
+  // 17.11.2026 — в Overview есть «Валовая маржа, ₽/год»; ранняя — ни того, ни другого.
+  result.layout = bom.makeBuy ? 'injection-08122026' : cols.vm ? 'injection-17112026' : 'injection-early';
+  result.templateLabel = { 'injection-08122026': 'шаблон ПЛД от 08.12.2026', 'injection-17112026': 'шаблон ПЛД от 17.11.2026', 'injection-early': 'старый шаблон ПЛД' }[result.layout];
+  if (result.layout !== 'injection-08122026') result.warnings.push({ code: 'old-template',
+    msg: `Файл сделан по старому шаблону ПЛД (${result.layout === 'injection-17112026' ? 'от 17.11.2026' : 'ранняя редакция'}). Нужен ${LATEST_TEMPLATES['ПЛД']}. Старый шаблон пока принимается, но новые расчёты делайте в актуальном.` });
+  // В шаблоне 08.12.2026 изделие Make попадает в Overview, только когда его строка в BOM прошла проверку.
+  // Строки с ошибкой молча выпадают из сводки, поэтому называем их явно.
+  for (const b of bom.bad) {
+    result.errors.push({ code: 'bom-check', sheet: 'BOM', group: `Лист «BOM», строка ${b.row}${b.title ? ` — ${b.title}` : ''}`,
+      text: `проверка строки не пройдена: ${where('BOM', b.addr)} — «${b.status}». Пока это не исправлено, ${b.make ? 'деталь не попадает в Overview и не считается' : 'цена и ВМ заказа не считаются'}.` });
+  }
   const zeroish = (v) => v === undefined || v === '' || v === 0 || v === '0';
   const seen = new Map();
   for (let i = 1; i <= 10; i++) {
     const r = headerRow + i;
+    if (/итого/i.test([val(`B${r}`), val(`C${r}`)].map((v) => String(v ?? '')).join(' '))) break; // кончилась таблица
     const no = cols.no ? val(`${cols.no}${r}`) : i;
-    if (cols.no && Number(no) !== i) break; // кончилась таблица (строка «ИТОГО:» и ниже)
+    if (cols.no && (no === undefined || no === '')) continue; // в шаблоне 08.12 номер пуст у незаполненных/непроверенных строк
+    if (cols.no && Number(no) !== i) break;
     const rawId = val(`${cols.id}${r}`), descr = cols.descr ? val(`${cols.descr}${r}`) : undefined, vol = val(`${cols.vol}${r}`);
     const rawVm = cols.vm ? val(`${cols.vm}${r}`) : undefined, rawMpc = cols.marginPc ? val(`${cols.marginPc}${r}`) : undefined;
     const empty = [rawId, descr, vol, cols.vm ? rawVm : rawMpc].every(zeroish);
