@@ -1,3 +1,4 @@
-node_modules/
-.DS_Store
-*.xlsx
+
+yandex/node_modules/
+yandex/dist/
+yandex/function.zip

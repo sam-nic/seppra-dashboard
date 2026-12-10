@@ -70,7 +70,7 @@ export function formatResult(result, { fileName, fileId, date } = {}) {
   const machine = result.parts.every((p) => p.hoursKind === 'машино-часы');
   const headCell = (text, w) => `<td style="background-color:#eeeeee${w ? `; text-align:center; width:${w}px` : ''}"><span style="color:#808080"><span style="font-size:12px"><strong>${text}</strong></span></span></td>`;
   const num = (text, w) => `<td style="text-align:right; width:${w}px">${text}</td>`;
-  const header = `<tr>${headCell('Деталь')}${headCell('ВМ в год, ₽', 110)}${headCell(machine ? 'Машино-часы в год' : 'Часы наладчика в год', 130)}${headCell('ВМ на час, ₽', 100)}${headCell('Цена', 130)}</tr>`;
+  const header = `<tr>${headCell('Деталь')}${headCell(result.layout === 'injection-08122026' ? 'ВМ литья в год, ₽' : 'ВМ в год, ₽', 110)}${headCell(machine ? 'Машино-часы в год' : 'Часы наладчика в год', 130)}${headCell('ВМ на час, ₽', 100)}${headCell('Цена', 130)}</tr>`;
   const row = (name, vm, hours, price) => `<tr><td>${name}</td>${num(rub(vm), 110)}${num(dec1(hours), 130)}${num(hours > 0 ? rub(vm / hours) : '—', 100)}<td>${price}</td></tr>`;
   const rows = result.parts.map((p) => row(`${esc(p.label || p.sheet)}${p.oneOff ? ' <small>(разовый заказ)</small>' : ''}`, p.vmYear, p.hoursYear, esc(p.priceSource)));
   const t = result.totals;

@@ -455,10 +455,18 @@ function parseInjection(wb, result) {
       err(`нет служебной ячейки маржи (имя Margin_${i}). Возьмите чистый ${LATEST_TEMPLATES['ПЛД']}.`, 'missing-names');
     }
     if (bad) continue;
+    // Шаблон 08.12: для воронки ВМ считаем только по литью (решение Владимира 10.12): «ВМ литья, ₽/маш.-ч» × машино-часы.
+    // Маржа Overview (с покупными компонентами) остаётся только для контроля выше.
+    let vmFunnel = vm, vmKind = 'вся маржа';
+    if (result.layout === 'injection-08122026' && cols.throughput) {
+      const th = num(val(`${cols.throughput}${r}`));
+      if (th === null || th <= 0) { const s = src(cols.throughput); err(`не посчитан «ВМ литья, ₽/маш.-ч»: ${where(s.sheet, s.addr)} ${describeCell(s.cell)}. Заполните лист «${s.sheet}» и сохраните файл в Excel.`); continue; }
+      vmFunnel = th * mh; vmKind = 'только литьё';
+    }
     result.parts.push({
       sheet, label: title || id, descrip: String(descr ?? '').trim() || id, partNumber: id,
-      qtyYear: qy, priceSource: 'цена из калькуляции', vmYear: vm, hoursYear: mh, hoursKind: 'машино-часы',
-      vmPerHour: vm / mh, oneOff: false,
+      qtyYear: qy, priceSource: 'цена из калькуляции', vmYear: vmFunnel, hoursYear: mh, hoursKind: 'машино-часы',
+      vmPerHour: vmFunnel / mh, vmKind, vmTotalYear: vm, oneOff: false,
     });
   }
   if (!result.parts.length && !result.errors.length) {
