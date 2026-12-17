@@ -7,7 +7,7 @@
   "routes": [{ "pattern": "dashboard-seppra.api.misterfix.net", "custom_domain": true }],
   "vars": {
     "PLANFIX_ACCOUNT": "seppra",
-    "ALLOWED_USERS": "user:1,user:36,user:32",
+    "ALLOWED_USERS": "user:1,user:36,user:32,user:71",
     "PAGES_ORIGIN": "https://sam-nic.github.io",
     "PAGES_PATH": "/seppra-dashboard/",
     "SESSION_HOURS": "12"
