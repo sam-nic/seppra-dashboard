@@ -47,12 +47,40 @@ function getCookie(req, name) {
   return m ? m[1] : null;
 }
 
+// Белый список = общее поле Planfix (ALLOWED_FIELD_ID, список сотрудников). Кэш 60 с в памяти;
+// последний удачный список дублируем в KV на случай недоступности Planfix. Если Planfix недоступен
+// и в KV пусто — запасной вариант ALLOWED_USERS из конфига. Пустое поле считаем сбоем (не блокируем всех).
+let _allowCache = { at: 0, ids: null };
+async function getAllowed(env) {
+  if (_allowCache.ids && Date.now() - _allowCache.at < 60000) return _allowCache.ids;
+  try {
+    const r = await fetch(`https://${env.PLANFIX_ACCOUNT}.planfix.ru/rest/customfield/main?fields=id,mainValue&pageSize=100`, {
+      headers: { Authorization: "Bearer " + env.PLANFIX_TOKEN },
+    });
+    if (!r.ok) throw new Error("planfix " + r.status);
+    const d = await r.json();
+    const f = (d.customfields || []).find((x) => String(x.id) === String(env.ALLOWED_FIELD_ID));
+    const ids = (Array.isArray(f && f.mainValue) ? f.mainValue : []).map((u) => String(u.id)).filter(Boolean);
+    if (!ids.length) throw new Error("allowlist field empty or missing");
+    _allowCache = { at: Date.now(), ids };
+    await env.DATA.put("allowlist", JSON.stringify(ids));
+    return ids;
+  } catch (e) {
+    console.log("allowlist fallback:", String(e));
+    let ids = null;
+    try { ids = JSON.parse((await env.DATA.get("allowlist")) || "null"); } catch {}
+    if (!Array.isArray(ids) || !ids.length) ids = env.ALLOWED_USERS.split(",").map((x) => x.trim());
+    _allowCache = { at: Date.now() - 50000, ids }; // повторная попытка через ~10 с
+    return ids;
+  }
+}
+
 async function requireUser(req, env) {
   const h = req.headers.get("Authorization") || "";
   const s = await verify(env, h.startsWith("Bearer ") ? h.slice(7) : "");
   if (!s) return null;
   // белый список проверяем при каждом запросе: отзыв доступа действует сразу
-  return env.ALLOWED_USERS.split(",").map((x) => x.trim()).includes(s.id) ? s : null;
+  return (await getAllowed(env)).includes(s.id) ? s : null;
 }
 
 async function handleLogin(req, env) {
@@ -105,10 +133,10 @@ async function handleCallback(req, env) {
   if (!uiRes.ok) return text("Не удалось получить профиль (" + uiRes.status + ").", 502);
   const ui = await uiRes.json();
 
-  const allowed = env.ALLOWED_USERS.split(",").map((x) => x.trim());
+  const allowed = await getAllowed(env);
   if (ui.type && ui.type !== "user" && ui.type !== "employee") return text("Доступ только для сотрудников.", 403);
   if (!allowed.includes(String(ui.id))) {
-    return text(`<meta charset="utf-8"><body style="font-family:system-ui;padding:40px"><h2>Нет доступа</h2><p>Дашборд открыт только для трёх сотрудников. Вы вошли как ${String(ui.name || ui.email || "").replace(/[<>&]/g, "")}.</p>`, 403);
+    return text(`<meta charset="utf-8"><body style="font-family:system-ui;padding:40px"><h2>Нет доступа</h2><p>Дашборд открыт только для сотрудников из списка доступа. Вы вошли как ${String(ui.name || ui.email || "").replace(/[<>&]/g, "")}.</p>`, 403);
   }
   const session = await sign(env, { id: String(ui.id), name: ui.name || "", exp: Math.floor(Date.now() / 1000) + Number(env.SESSION_HOURS) * 3600 });
   // токен уходит во фрагмент (#), он не попадает в логи сервера и Referer
