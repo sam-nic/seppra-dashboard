@@ -31,7 +31,7 @@ export async function readParts(bytes) {
     for (const g of GROUPS) for (const f of g.fields) part[f.id] = text(f, cell(s, f.cell));
     if (!part.article || part.article === 'CLC') part.article = name === 'CLC' ? '' : name;
     for (const l of LISTS) {
-      part[l.id] = l.rows.map((row) => Object.fromEntries(l.fields.map((f) => [f.id, text(f, cell(s, f.cell + row))])))
+      part[l.id] = l.rows.map((row) => Object.fromEntries(l.fields.map((f) => [f.id, text(f, cell(s, f.cell + row) || (f.was ? cell(s, f.was + row) : ''))])))
         .filter((r) => Object.values(r).some((v) => v !== ''));
     }
     return part;

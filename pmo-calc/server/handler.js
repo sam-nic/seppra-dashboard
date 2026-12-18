@@ -42,12 +42,19 @@ export function planfixClient(token, fetchImpl = fetch) {
       const { file } = await call(`file/${id}?fields=id,name`);
       return { name: file.name, bytes };
     },
+    comment: (taskId, description, fileIds) => post(`task/${taskId}/comments/?silent=true`, { description, files: fileIds.map((id) => ({ id })) }),
     async parent(id) { const { task } = await call(`task/${id}?fields=id,name,dateTime`); return task; },
     async defaults() {
       const j = await post(`directory/${DIR.id}/entry/list`, { offset: 0, pageSize: 100, fields: `key,${DIR.value}` });
       const byKey = new Map(j.directoryEntries.map((e) => [e.key, value(e, DIR.value)]));
       return Object.fromEntries(Object.entries(DEFAULT_KEYS).map(([k, key]) => [k, byKey.get(key) ?? '']));
     },
+    // список инструмента — одна запись «Нормативов», названия через «; »
+    async toolList() {
+      const j = await post(`directory/${DIR.id}/entry/list`, { offset: 0, pageSize: 100, fields: `key,${DIR.value}` });
+      return String(value(j.directoryEntries.find((e) => e.key === DEFAULT_KEYS.toolList) || {}, DIR.value) || '');
+    },
+    setToolList: (text) => post(`directory/${DIR.id}/entry/${DEFAULT_KEYS.toolList}?silent=true`, { customFieldData: [{ field: { id: DIR.value }, value: text }] }),
     async upload(name, bytes) {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
@@ -65,7 +72,7 @@ async function savedCalc(pf, docs) {
     try {
       const { name, bytes } = await pf.file(id);
       if (!/\.xlsx$/i.test(name) || bytes.length > 1.5e6) continue;
-      if (parseCalc(bytes).templateVersion === '3.3') return { name, content: bytes.toString('base64') };
+      if (parseCalc(bytes).templateVersion === '3.3') return { id, name, content: bytes.toString('base64') };
     } catch (e) { console.error(`файл ${id}: ${e.message}`); } // без файла форма всё равно открывается
   }
   return null;
@@ -98,6 +105,21 @@ export async function route(req, { env, planfix, template, fetchImpl = fetch }) 
       request: { code: t.name.match(/(ПМО_\d+)/)?.[1] || '', number: parent ? String(parent.id) : '', date: isoDate(parent?.dateTime) },
     };
   }
+  if (req.action === 'addTool') {
+    const name = String(req.name || '').replace(/[;\s]+/g, ' ').trim();
+    if (!name || name.length > 60) fail('name', 'название инструмента: от 1 до 60 символов');
+    const old = await planfix.toolList();
+    const list = old.split(';').map((v) => v.trim()).filter(Boolean);
+    if (list.some((v) => v.toLowerCase() === name.toLowerCase())) return { toolList: old };
+    const next = [...list, name].join('; ');
+    await planfix.setToolList(next);
+    // поле короткое текстовое: если Planfix обрезал список, возвращаем прежний
+    if (await planfix.toolList() !== next) {
+      await planfix.setToolList(old);
+      fail('full', 'список инструмента не помещается в поле «Значение» в «Нормативах»');
+    }
+    return { toolList: next };
+  }
   if (req.action === 'save') {
     const t = await calcTask(planfix, req.task);
     const bytes = Buffer.from(String(req.file || ''), 'base64');
@@ -106,9 +128,17 @@ export async function route(req, { env, planfix, template, fetchImpl = fetch }) 
     if (!/^FS_CLC.*\.xlsx$/.test(name)) fail('file', 'неверное имя файла');
     const result = parseCalc(bytes);
     if (result.status !== 'ok') fail('check', 'файл не прошёл проверку калькуляции');
+    // replaces — id расчёта, который форма собирается заменить; если в задаче уже другой, не затираем чужое
+    const current = req.replaces === undefined ? null : await savedCalc(planfix, t.docs);
+    if (req.replaces !== undefined && (current?.id ?? null) !== req.replaces) fail('changed', 'расчёт в задаче изменился: откройте форму заново');
     const fileId = await planfix.upload(name, bytes);
-    // дописываем к уже лежащим документам, ничего не убирая
-    await planfix.setFields(t.id, { [F.docs]: [...t.docs, fileId] });
+    // сначала прежнюю версию в комментарий: если он не создался, поле не трогаем
+    if (current && req.keepPrevious) {
+      const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      await planfix.comment(t.id, `<p>Предыдущая версия расчёта ПМО «${esc(current.name)}». Заменил: ${esc(user.name)}.</p>`, [current.id]);
+    }
+    // остальные документы остаются, заменяется только прежний расчёт
+    await planfix.setFields(t.id, { [F.docs]: [...t.docs.filter((d) => d !== current?.id), fileId] });
     // замена файла через REST сценарий проверки не запускает, поэтому результат записываем сами
     const warnings = [];
     const attempt = async (what, fn) => { try { await fn(); } catch (e) { warnings.push(`${what} не записаны: ${e.message}`); } };

@@ -9,6 +9,7 @@ const planfix = {
   parent: async () => ({ id: 4, dateTime: { date: '01-12-2026' } }),
   defaults: async () => ({ vmTarget: '12000' }),
   upload: async () => 99,
+  comment: async (id, text, files) => writes.push(['comment', id, text, files]),
   file: async (id) => ({ name: `FS_CLC_${id}.xlsx`, bytes: id === 12 ? Buffer.from('не excel') : fs.readFileSync(process.argv[2]) }),
   setFields: async (id, f) => writes.push([id, f]),
 };
@@ -30,6 +31,33 @@ assert.deepEqual(saved, { ok: true, fileId: 99, warnings: [] });
 assert.deepEqual(writes[0], [5, { 32756: [11, 12, 99] }]);
 assert.equal(writes[2][0], 4);
 assert.deepEqual(writes[2][1], { 33638: 3801651, 33644: 325.6 });
+// новый инструмент в список
+let tools = 'Отрезной; Накатка', limit = 100;
+planfix.toolList = async () => tools;
+planfix.setToolList = async (text) => { tools = text.slice(0, limit); };
+assert.equal((await run({ action: 'addTool', session, name: ' отрезной ' }, deps)).toolList, 'Отрезной; Накатка');
+assert.equal((await run({ action: 'addTool', session, name: 'Фреза; 8' }, deps)).toolList, 'Отрезной; Накатка; Фреза 8');
+assert.equal((await run({ action: 'addTool', session, name: '  ' }, deps)).error, 'name');
+assert.equal((await run({ action: 'addTool', name: 'Сверло' }, deps)).error, 'auth');
+limit = tools.length;
+assert.equal((await run({ action: 'addTool', session, name: 'Сверло' }, deps)).error, 'full');
+assert.equal(tools, 'Отрезной; Накатка; Фреза 8'); // обрезанный список не остаётся
+// замена прежнего расчёта (в задаче 11 и 12, расчёт — 11)
+const again = { action: 'save', task: 5, session, file, name: 'FS_CLC_b.xlsx' };
+writes.length = 0;
+assert.equal((await run({ ...again, replaces: 7 }, deps)).error, 'changed');
+assert.equal((await run({ ...again, replaces: null }, deps)).error, 'changed');
+assert.equal(writes.length, 0);
+assert.equal((await run({ ...again, replaces: 11, keepPrevious: false }, deps)).ok, true);
+assert.deepEqual(writes[0], [5, { 32756: [12, 99] }]);
+writes.length = 0;
+assert.equal((await run({ ...again, replaces: 11, keepPrevious: true }, deps)).ok, true);
+assert.equal(writes[0][0], 'comment'); assert.deepEqual(writes[0][3], [11]);
+assert.deepEqual(writes[1], [5, { 32756: [12, 99] }]);
+writes.length = 0;
+planfix.comment = async () => { throw Object.assign(new Error('нет прав'), { code: 'planfix' }); };
+assert.equal((await run({ ...again, replaces: 11, keepPrevious: true }, deps)).error, 'planfix');
+assert.equal(writes.length, 0); // комментарий не создан — поле не тронуто
 planfix.task = async () => ({ id: 6, name: 'другая', templateId: 1, docs: [] });
 assert.equal((await run({ action: 'context', task: 6, session }, deps)).error, 'task');
 console.log('сервер: все проверки прошли');

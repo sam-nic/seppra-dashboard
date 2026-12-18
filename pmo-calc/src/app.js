@@ -81,7 +81,75 @@ function input(f, value, onInput, id) {
   n.value = value ?? '';
   if (id) n.dataset.key = id;
   n.addEventListener('input', () => { onInput(n.value); changed(); });
-  return n;
+  return f.suggest ? combo(n, f.suggest, onInput) : n;
+}
+
+/** Поле с быстрым поиском по списку из «Нормативов»; новое название можно дописать в список. */
+function combo(n, key, onInput) {
+  const menu = el('div', { className: 'menu', hidden: true });
+  const all = () => String(ctx.defaults[key] || '').split(';').map((v) => v.trim()).filter(Boolean);
+  let items = [], at = -1;
+  const close = () => { menu.hidden = true; at = -1; };
+  const pick = (value) => { n.value = value; onInput(value); changed(); close(); };
+  const add = async (name) => {
+    close();
+    try {
+      ctx.defaults[key] = (await api('addTool', { name })).toolList;
+      pick(name);
+      notice = `«${name}» добавлен в список инструмента.`; // после pick: правка поля сбрасывает прежнее сообщение
+    } catch (e) { status('err', `Не добавлено в список: ${e.message}`); }
+  };
+  const mark = () => items.forEach((item, i) => item.node.classList.toggle('on', i === at));
+  const open = (query) => {
+    const q = query.trim().toLowerCase(), list = all();
+    const known = list.some((v) => v.toLowerCase() === q);
+    items = list.filter((v) => known || v.toLowerCase().includes(q)).map((v) => ({ text: v, run: () => pick(v) }));
+    if (q && !known) items.push({ text: `+ Добавить «${query.trim()}» в список`, run: () => add(query.trim()), cls: 'new' });
+    // mousedown, а не click: иначе поле потеряет фокус и список закроется раньше выбора
+    for (const item of items) item.node = el('button', { type: 'button', tabIndex: -1, textContent: item.text, className: item.cls || '', onmousedown: (e) => { e.preventDefault(); item.run(); } });
+    menu.replaceChildren(...items.map((i) => i.node));
+    menu.hidden = !items.length;
+    at = -1;
+  };
+  n.autocomplete = 'off';
+  n.addEventListener('focus', () => open(''));
+  n.addEventListener('click', () => { if (menu.hidden) open(''); });
+  n.addEventListener('input', () => open(n.value));
+  n.addEventListener('blur', close);
+  n.addEventListener('keydown', (e) => {
+    if (menu.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : items.length) + (at < 0 && e.key === 'ArrowUp' ? 1 : 0)) % items.length; mark(); items[at].node.scrollIntoView?.({ block: 'nearest' }); }
+    else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); items[at].run(); }
+    else if (e.key === 'Escape') close();
+  });
+  return el('div', { className: 'combo' }, n, menu);
+}
+
+
+/** Своё окно подтверждения. Возвращает null при отказе, иначе { checked }. */
+function dialog({ title, text, ok, toggle }) {
+  return new Promise((done) => {
+    const box = toggle ? el('input', { type: 'checkbox', role: 'switch' }) : null;
+    const close = (answer) => { overlay.remove(); removeEventListener('keydown', esc); done(answer); };
+    const esc = (e) => { if (e.key === 'Escape') close(null); };
+    const cancel = el('button', { textContent: 'Отмена', onclick: () => close(null) });
+    const overlay = el('div', { className: 'overlay', onclick: (e) => { if (e.target === overlay) close(null); } },
+      el('div', { className: 'modal', role: 'dialog', ariaModal: 'true' },
+        el('button', { className: 'x', textContent: '×', title: 'Закрыть окно', onclick: () => close(null) }),
+        el('h2', { textContent: title }),
+        el('p', { textContent: text }),
+        box ? el('label', { className: 'switch' }, box, el('span', { textContent: toggle })) : null,
+        el('div', { className: 'buttons' }, cancel, el('button', { className: 'primary', textContent: ok, onclick: () => close({ checked: !!box?.checked }) }))));
+    addEventListener('keydown', esc);
+    document.body.append(overlay);
+    cancel.focus();
+  });
+}
+
+/** Закрыть вкладку; если браузер не даёт (открыта не скриптом), вернуться в задачу. */
+function closeApp() {
+  window.close();
+  setTimeout(() => { location.href = `https://seppra.planfix.ru/task/${encodeURIComponent(task)}`; }, 200);
 }
 
 function addPart(part) {
@@ -89,8 +157,9 @@ function addPart(part) {
   active = data.parts.length - 1;
   render();
 }
-function removePart(i) {
-  if (!confirm(`Удалить деталь ${i + 1}?`)) return;
+async function removePart(i) {
+  const part = data.parts[i];
+  if (!await dialog({ title: `Удалить деталь ${i + 1}?`, text: [part.article, part.descr].filter((v) => v.trim()).join(' · ') || 'без артикула', ok: 'Удалить' })) return;
   data.parts.splice(i, 1);
   if (active > i || active >= data.parts.length) active -= 1;
   render();
@@ -152,7 +221,7 @@ function render() {
       el('div', {},
         el('h1', {}, ctx.taskName, el('small', { textContent: APP_VERSION })),
         el('p', { id: 'meta', textContent: meta() })),
-      el('div', { id: 'totals' })),
+      el('div', { className: 'side' }, el('div', { id: 'totals' }), el('button', { textContent: 'Закрыть', title: 'Закрыть окно. Черновик сохранён.', onclick: closeApp }))),
     el('div', { id: 'strip' },
       el('button', { id: 'prev', className: 'arrow', title: 'Предыдущие детали', innerHTML: ICONS.left, onclick: () => step(-1) }),
       el('nav', { id: 'parts', onscroll: arrows }),
@@ -179,7 +248,7 @@ function layout(scroll) {
   const card = Math.floor((width - GAP * (perView - 1)) / perView);
   cardStep = card + GAP;
   nav.style.setProperty('--card', `${card}px`);
-  nav.style.width = over ? `${perView * cardStep - GAP}px` : '';
+  nav.style.width = `${Math.min(data.parts.length, perView) * cardStep - GAP}px`; // «Добавить» стоит сразу за деталями
   // открытая деталь всегда на виду
   let first = Math.round((scroll ?? nav.scrollLeft) / cardStep);
   first = Math.min(Math.max(first, active - perView + 1), active);
@@ -210,7 +279,7 @@ function renderParts(errors) {
   const cards = data.parts.map((p, i) => {
     const left = errors.filter((e) => e.part === i).length;
     const sum = summaries.get(p)?.values;
-    const open = () => { if (active !== i) { active = i; render(); } };
+    const open = () => { if (!justDragged && active !== i) { active = i; render(); } };
     const icon = (name, title, onclick, disabled = false) => el('button', { className: 'icon', innerHTML: ICONS[name], title, ariaLabel: title, disabled, onclick: (e) => { e.stopPropagation(); onclick?.(); } });
     const handle = icon('drag', 'Перетащить');
     handle.classList.add('handle');
@@ -219,14 +288,19 @@ function renderParts(errors) {
       el('div', { className: 'top' }, el('span', { className: 'no', textContent: i + 1 }), el('b', { textContent: p.article.trim() || 'без артикула' })),
       el('div', { className: 'mut cut', textContent: [p.descr, p.material].filter((v) => v.trim()).join(' · ') || 'без описания' }),
       el('div', { className: 'mut cut', textContent: p.qtyYear ? `${p.qtyYear} шт./год · ${p.machine}` : p.machine }),
-      left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
-        : sum ? el('div', { className: 'sum' }, el('span', { textContent: `${fmt(sum.price, 2)} ₽/шт.` }), el('span', { textContent: `ВМ ${fmt(sum.vm)} ₽/год` }))
-          : el('div', { className: 'mut', textContent: 'считаем…' }),
-      el('div', { className: 'actions' },
-        icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
-        data.parts.length > 1 ? icon('trash', 'Удалить деталь', () => removePart(i)) : null));
+      el('div', { className: 'bottom' },
+        left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
+          : sum ? el('div', { className: 'sum' },
+            el('div', {}, `${fmt(sum.price, 2)} ₽/шт. `, el('small', { textContent: `мин. ${fmt(sum.minPrice, 2)}` })),
+            el('div', { textContent: `ВМ ${fmt(sum.vm)} ₽/год` }),
+            el('small', { textContent: `MOQ ${fmt(sum.moq)} · ${fmt(sum.hours, 1)} ч/год` }))
+            : el('div', { className: 'mut', textContent: 'считаем…' }),
+        el('div', { className: 'actions' },
+          icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
+          data.parts.length > 1 ? icon('trash', 'Удалить деталь', () => removePart(i)) : null)));
     card.item = p;
-    handle.onpointerdown = (e) => startDrag(e, card);
+    // тащить можно за значок и за саму карточку (кроме кнопок)
+    card.onpointerdown = (e) => { const b = e.target.closest?.('button'); if (!b || b === handle) startDrag(e, card); };
     return card;
   });
   const nav = $('#parts'), left = nav.scrollLeft;
@@ -235,19 +309,20 @@ function renderParts(errors) {
   $('#add').disabled = full;
 }
 
-/** Перетаскивание карточки: номера меняются на ходу, у краёв ряд прокручивается сам. */
+/** Перетаскивание: копия карточки едет за курсором, на месте остаётся рамка, номера меняются на ходу. */
+let justDragged = false;
 function startDrag(e, card) {
-  if (e.button) return;
+  if (e.button || data.parts.length < 2) return;
   e.preventDefault();
   const nav = $('#parts');
   const cards = () => [...nav.querySelectorAll('.part')];
-  let x = e.clientX, frame, last = 0;
-  dragging = true;
-  card.classList.add('drag');
-  nav.classList.add('dragging');
+  const from = card.getBoundingClientRect(), dx = e.clientX - from.left, dy = e.clientY - from.top;
+  let x = e.clientX, y = e.clientY, ghost = null, frame, last = 0;
   const place = () => {
-    const r = nav.getBoundingClientRect(), at = Math.min(Math.max(x, r.left + 1), r.right - 1); // за краем ряда — крайняя видимая позиция
-    const next = cards().filter((c) => c !== card).find((c) => { const b = c.getBoundingClientRect(); return at < b.left + b.width / 2; }) || null;
+    const r = nav.getBoundingClientRect();
+    // место по левому краю копии: соседи меняются, когда заехали на них наполовину
+    const index = Math.max(0, Math.min(cards().length - 1, Math.round((x - dx - r.left + nav.scrollLeft) / cardStep)));
+    const next = cards().filter((c) => c !== card)[index] || null;
     if (card.nextElementSibling !== next) nav.insertBefore(card, next);
     cards().forEach((c, k) => { c.querySelector('.no').textContent = k + 1; });
   };
@@ -257,10 +332,32 @@ function startDrag(e, card) {
     if (dir && now - last > 400) { last = now; nav.scrollLeft += dir * cardStep; place(); }
     frame = requestAnimationFrame(scroll);
   };
-  const move = (ev) => { x = ev.clientX; place(); };
+  const begin = () => {
+    dragging = true;
+    ghost = card.cloneNode(true);
+    ghost.classList.add('ghost');
+    ghost.style.width = `${from.width}px`;
+    ghost.style.height = `${from.height}px`;
+    document.body.append(ghost);
+    card.classList.add('drag');
+    nav.classList.add('dragging');
+    frame = requestAnimationFrame(scroll);
+  };
+  const move = (ev) => {
+    x = ev.clientX; y = ev.clientY;
+    if (!ghost && Math.hypot(x - e.clientX, y - e.clientY) < 5) return; // это ещё щелчок
+    if (!ghost) begin();
+    ghost.style.left = `${x - dx}px`;
+    ghost.style.top = `${y - dy}px`;
+    place();
+  };
   const stop = () => {
-    cancelAnimationFrame(frame);
     removeEventListener('pointermove', move); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
+    if (!ghost) return;
+    cancelAnimationFrame(frame);
+    ghost.remove();
+    justDragged = true;
+    setTimeout(() => { justDragged = false; }, 50);
     const current = data.parts[active];
     data.parts = cards().map((c) => c.item);
     active = data.parts.indexOf(current);
@@ -268,7 +365,6 @@ function startDrag(e, card) {
     render();
   };
   addEventListener('pointermove', move); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
-  frame = requestAnimationFrame(scroll);
 }
 
 /** Сводка справа в шапке по посчитанным деталям. */
@@ -337,8 +433,6 @@ async function recalc() {
     if (no !== buildNo) return;
     if (check.status === 'ok') status('ok', '✓ Проверка калькуляции пройдена');
     else status('err', `Проверка не пройдена: ${check.errors.map((e) => e.msg).join('; ')}`);
-    const s = summaries.get(data.parts[active])?.values;
-    if (s) $('#result').prepend(el('div', { className: 'mut', textContent: `Деталь ${active + 1}: ${fmt(s.price, 2)} ₽/шт.  ·  мин. ${fmt(s.minPrice, 2)}  ·  MOQ ${fmt(s.moq)}  ·  ${fmt(s.hours, 1)} ч/год` }));
     if (notice) $('#result').prepend(el('div', { className: 'ok', textContent: notice }));
     built = { bytes: r.bytes, name: `FS_CLC_${(data.common.requestCode || task || 'ПМО').replace(/[^\wА-Яа-яЁё.-]+/g, '_')}_v3.3.xlsx` };
     $('#download').disabled = false;
@@ -390,10 +484,17 @@ $('#download').onclick = () => {
 };
 $('#save').onclick = async () => {
   const file = built;
+  let keepPrevious = false;
+  if (ctx.file) {
+    const answer = await dialog({ title: 'Заменить расчёт в задаче?', text: `В поле «Документы» уже лежит «${ctx.file.name}». Новый файл заменит его.`, toggle: 'Сохранить предыдущую версию комментарием в задаче', ok: 'Заменить' });
+    if (!answer) return;
+    keepPrevious = answer.checked;
+  }
   $('#save').disabled = true;
   try {
-    const r = await api('save', { task, name: file.name, file: b64.enc(file.bytes) });
-    notice = `Файл «${file.name}» добавлен в поле «Документы».${r.warnings?.length ? ` ${r.warnings.join('; ')}` : ''}`;
+    const r = await api('save', { task, name: file.name, file: b64.enc(file.bytes), replaces: ctx.file?.id ?? null, keepPrevious });
+    ctx.file = { id: r.fileId, name: file.name, content: b64.enc(file.bytes) };
+    notice = `Файл «${file.name}» сохранён в поле «Документы».${keepPrevious ? ' Прежняя версия — в комментарии задачи.' : ''}${r.warnings?.length ? ` ${r.warnings.join('; ')}` : ''}`;
     $('#result').prepend(el('div', { className: 'ok', textContent: notice }));
   } catch (e) {
     $('#result').prepend(el('div', { className: 'err', textContent: `Не сохранено: ${e.message}` }));
