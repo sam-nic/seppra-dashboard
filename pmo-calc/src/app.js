@@ -1,4 +1,4 @@
-import { COMMON, GROUPS, LISTS, toBuildInput, validate } from './fields.js';
+import { GROUPS, LISTS, toBuildInput, validate } from './fields.js';
 import { buildCalc, MAX_PARTS } from './workbook.js';
 import { parseCalc } from '../../calc-checker/src/parse.js';
 
@@ -8,13 +8,13 @@ const el = (tag, props = {}, ...kids) => {
   n.append(...kids.filter((k) => k !== null && k !== undefined));
   return n;
 };
-const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const fmt = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: d }) : '—');
 const b64 = { enc: (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); }, dec: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
 
 const task = new URLSearchParams(location.search).get('task') || sessionStorage.getItem('pmoTask');
 const SESSION = 'pmoSession', draftKey = () => `pmoDraft:${task}`;
-let ctx, template, data, built = null, buildNo = 0, showErrors = false;
+let ctx, template, data, built = null, buildNo = 0, active = 0, ratesOpen = false, notice = '';
+const summaries = new Map(); // деталь → цифры расчёта (пока значения детали не менялись)
 
 async function api(action, body = {}) {
   // text/plain — чтобы браузер не делал предварительный OPTIONS-запрос
@@ -54,93 +54,157 @@ const newPart = () => {
   for (const f of fieldsAll) p[f.id] = f.def ? String(ctx.defaults[f.def] ?? '') : '';
   return p;
 };
-const newData = () => ({
-  common: { calcDate: new Date().toISOString().slice(0, 10), author: ctx.user.name, requestCode: ctx.request.code || '', requestNumber: ctx.request.number || '', requestDate: ctx.request.date || '' },
-  parts: [newPart()],
-});
+// Шапка запроса берётся из задачи и не редактируется.
+const requestInfo = () => ({ calcDate: new Date().toISOString().slice(0, 10), author: ctx.user.name, requestCode: ctx.request.code || '', requestNumber: ctx.request.number || '', requestDate: ctx.request.date || '' });
+const newData = () => ({ common: requestInfo(), parts: [newPart()] });
+const ruDate = (iso) => (iso ? iso.split('-').reverse().join('.') : '');
 
 function input(f, value, onInput, id) {
-  const n = f.type === 'select' ? el('select', {}, ...f.options.map((o) => el('option', { value: o, textContent: o }))) : el('input', { type: f.type === 'date' ? 'date' : 'text', inputMode: f.type === 'num' ? 'decimal' : 'text' });
+  const n = f.type === 'select' ? el('select', {}, ...f.options.map((o) => el('option', { value: o, textContent: o }))) : el('input', { type: 'text', inputMode: f.type === 'num' ? 'decimal' : 'text' });
   n.value = value ?? '';
   if (id) n.dataset.key = id;
   n.addEventListener('input', () => { onInput(n.value); changed(); });
   return n;
 }
 
-function partBlock(p, i) {
-  const s = el('section', {}, el('div', { className: 'row' }, el('h2', { textContent: `Деталь ${i + 1}` }),
-    el('span', {},
-      el('button', { textContent: 'Копировать', disabled: data.parts.length >= MAX_PARTS, onclick: () => { data.parts.push({ ...structuredClone(p), article: '' }); render(); } }), ' ',
-      data.parts.length > 1 ? el('button', { textContent: 'Удалить', onclick: () => { if (confirm(`Удалить деталь ${i + 1}?`)) { data.parts.splice(i, 1); render(); } } }) : null)));
+function addPart(part) {
+  data.parts.push(part);
+  active = data.parts.length - 1;
+  render();
+}
+function removePart(i) {
+  if (!confirm(`Удалить деталь ${i + 1}?`)) return;
+  data.parts.splice(i, 1);
+  if (active > i || active >= data.parts.length) active -= 1;
+  render();
+}
+
+function partForm(p, i) {
+  const form = el('div');
   for (const g of GROUPS) {
     const grid = el('div', { className: 'grid' });
     for (const f of g.fields) {
-      const n = input(f, p[f.id], (v) => { p[f.id] = v; if (f.confirm) { p.confirmed[f.id] = true; n.classList.remove('confirm'); } }, `${i}:${f.id}`);
-      if (f.confirm && !p.confirmed[f.id]) { n.classList.add('confirm'); n.title = 'Подставлено значение по умолчанию. Проверьте цену именно этого материала.'; n.addEventListener('focus', () => { p.confirmed[f.id] = true; n.classList.remove('confirm'); changed(); }); }
-      grid.append(el('label', {}, f.label + (f.req ? ' *' : ''), n));
+      const n = input(f, p[f.id], (v) => { p[f.id] = v; if (f.confirm) p.confirmed[f.id] = true; }, `${i}:${f.id}`);
+      if (f.confirm) n.addEventListener('focus', () => { if (!p.confirmed[f.id]) { p.confirmed[f.id] = true; changed(); } });
+      grid.append(el('label', {}, el('span', { textContent: f.label + (f.req ? ' *' : '') }), n, el('small', { className: 'hint' })));
     }
-    if (g.collapsed) s.append(el('details', {}, el('summary', { textContent: `${g.title} (по умолчанию из справочника)` }), grid));
-    else s.append(el('h3', { textContent: g.title }), grid);
+    if (g.collapsed) {
+      const d = el('details', { className: 'card', open: ratesOpen }, el('summary', { textContent: `${g.title} — по умолчанию из справочника` }), grid);
+      d.addEventListener('toggle', () => { ratesOpen = d.open; });
+      form.append(d);
+    } else form.append(el('section', { className: 'card' }, el('h3', { textContent: g.title }), grid));
   }
   for (const l of LISTS) {
     const table = el('table', {}, el('tr', {}, ...l.fields.map((f) => el('th', { textContent: f.label })), el('th')));
     p[l.id].forEach((row, j) => table.append(el('tr', {},
       ...l.fields.map((f) => el('td', {}, input(f, row[f.id], (v) => { row[f.id] = v; }))),
-      el('td', {}, el('button', { textContent: '×', onclick: () => { p[l.id].splice(j, 1); render(); } })))));
-    s.append(el('h3', { textContent: l.title }), ...(p[l.id].length ? [table] : []),
-      el('button', { textContent: '+ добавить', disabled: p[l.id].length >= l.rows.length, onclick: () => { p[l.id].push({}); render(); } }));
+      el('td', { className: 'x' }, el('button', { textContent: '×', title: 'Убрать строку', onclick: () => { p[l.id].splice(j, 1); render(); } })))));
+    form.append(el('section', { className: 'card' }, el('h3', { textContent: l.title }), ...(p[l.id].length ? [table] : []),
+      el('small', { className: 'hint', id: `hint-${l.id}` }),
+      el('button', { textContent: '+ добавить', disabled: p[l.id].length >= l.rows.length, onclick: () => { p[l.id].push({}); render(); } })));
   }
-  return s;
+  return form;
 }
 
 function render() {
-  const head = el('div', { className: 'grid' }, ...COMMON.map((f) => el('label', {}, f.label, input(f, data.common[f.id], (v) => { data.common[f.id] = v; }, `c:${f.id}`))));
+  const c = data.common;
+  const request = [c.requestCode, c.requestNumber && `№ ${c.requestNumber}`, c.requestDate && `от ${ruDate(c.requestDate)}`].filter(Boolean).join(' ');
   $('#app').replaceChildren(
-    el('h1', {}, 'Калькуляция ПМО ', el('small', { textContent: ctx.taskName })),
-    el('section', {}, el('h2', { textContent: 'Запрос' }), head),
-    ...data.parts.map(partBlock),
-    el('button', { textContent: '+ деталь', disabled: data.parts.length >= MAX_PARTS, onclick: () => { data.parts.push(newPart()); render(); } }),
+    el('header', {},
+      el('h1', { textContent: ctx.taskName }),
+      el('p', { textContent: [request && `Запрос ${request}`, `Подготовил: ${c.author}`, `Калькуляция от ${ruDate(c.calcDate)}`].filter(Boolean).join('  ·  ') })),
+    el('nav', { id: 'parts' }),
+    partForm(data.parts[active], active),
   );
   $('#foot').hidden = false;
   changed();
 }
 
+/** Карточки деталей сверху: выбор, итоги по каждой, добавление, копия, удаление. */
+function renderParts(errors) {
+  const full = data.parts.length >= MAX_PARTS;
+  const cards = data.parts.map((p, i) => {
+    const left = errors.filter((e) => e.part === i).length;
+    const sum = summaries.get(p)?.values;
+    const open = () => { if (active !== i) { active = i; render(); } };
+    const button = (text, onclick, disabled = false) => el('button', { textContent: text, disabled, onclick: (e) => { e.stopPropagation(); onclick(); } });
+    return el('div', { className: `part${i === active ? ' active' : ''}`, tabIndex: 0, onclick: open, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } },
+      el('b', { textContent: p.article.trim() || `Деталь ${i + 1}` }),
+      el('div', { className: 'mut cut', textContent: [p.descr, p.material].filter((v) => v.trim()).join(' · ') || 'без описания' }),
+      el('div', { className: 'mut cut', textContent: p.qtyYear ? `${p.qtyYear} шт./год · ${p.machine}` : p.machine }),
+      left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
+        : sum ? el('div', { className: 'sum' }, el('span', { textContent: `${fmt(sum.price, 2)} ₽/шт.` }), el('span', { textContent: `ВМ ${fmt(sum.vm)} ₽/год` }))
+          : el('div', { className: 'mut', textContent: 'считаем…' }),
+      el('div', { className: 'actions' },
+        button('Копировать', () => addPart({ ...structuredClone(p), article: '' }), full),
+        data.parts.length > 1 ? button('Удалить', () => removePart(i)) : null));
+  });
+  $('#parts').replaceChildren(...cards, el('button', { className: 'part add', textContent: '+ Добавить деталь', disabled: full, onclick: () => addPart(newPart()) }));
+}
+
+/** Подсветка только открытой детали: пустые поля мягко, ошибки — с пояснением под полем. */
+function mark(errors) {
+  const p = data.parts[active];
+  for (const n of document.querySelectorAll('[data-key]')) {
+    const field = n.dataset.key.split(':')[1];
+    const own = errors.filter((e) => e.part === active && e.field === field);
+    const check = field === 'materialPrice' && !p.confirmed.materialPrice;
+    const empty = own.length > 0 && !n.value;
+    n.classList.toggle('empty', empty);
+    n.classList.toggle('bad', own.length > 0 && !empty);
+    n.classList.toggle('confirm', check);
+    n.nextElementSibling.textContent = empty ? '' : own.map((e) => e.text.replace(/^.*?: /, '')).join('; ') || (check ? 'Значение по умолчанию — проверьте' : '');
+  }
+  for (const l of LISTS) { const h = $(`#hint-${l.id}`); if (h) h.textContent = errors.filter((e) => e.part === active && e.field === l.id).map((e) => e.text).join('; '); }
+}
+
+async function summarize(part, common, overrides) {
+  const r = await buildCalc(template, { parts: [part], common, overrides });
+  const o = (c) => r.get('Overview', `${c}9`), v = (c) => r.get(part.article, c);
+  return { price: o('U'), minPrice: v('AT7'), moq: v('S37'), vm: o('AN'), hours: o('BV') };
+}
+
 let timer;
 function changed() {
   localStorage.setItem(draftKey(), JSON.stringify(data));
-  built = null; $('#save').disabled = $('#download').disabled = true;
+  built = null; notice = ''; $('#save').disabled = $('#download').disabled = true;
+  const errors = validate(data);
+  data.parts.forEach((p) => { const s = summaries.get(p); if (s && s.key !== JSON.stringify(p)) summaries.delete(p); });
+  renderParts(errors); mark(errors);
   clearTimeout(timer); timer = setTimeout(recalc, 250);
 }
 
+const status = (cls, text) => { $('#result').replaceChildren(el('div', { className: cls, textContent: text })); };
+
 async function recalc() {
   const no = ++buildNo, errors = validate(data);
-  document.querySelectorAll('.bad').forEach((n) => n.classList.remove('bad'));
-  const unconfirmed = data.parts.flatMap((p, i) => (p.confirmed.materialPrice ? [] : [{ part: i, field: 'materialPrice', text: 'Проверьте цену материала: подставлено значение по умолчанию' }]));
-  const all = [...errors, ...unconfirmed];
-  if (showErrors) for (const e of all) document.querySelector(`[data-key="${e.part === null ? 'c' : e.part}:${e.field}"]`)?.classList.add('bad');
-  const list = (items) => `<ul>${items.slice(0, 12).map((e) => `<li>${esc(e)}</li>`).join('')}${items.length > 12 ? `<li>…ещё ${items.length - 12}</li>` : ''}</ul>`;
-  if (all.length) {
-    $('#result').innerHTML = `<div class="err">Осталось заполнить или исправить: ${all.length}</div>` + list(all.map((e) => (e.part === null ? '' : `Деталь ${e.part + 1}. `) + e.text));
-    return;
-  }
   try {
-    const input = toBuildInput(data, ctx.defaults);
-    const r = await buildCalc(template, input);
+    const all = toBuildInput(data, ctx.defaults);
+    for (const [i, p] of data.parts.entries()) {
+      if (errors.some((e) => e.part === i) || summaries.has(p)) continue;
+      const key = JSON.stringify(p), values = await summarize(all.parts[i], all.common, all.overrides);
+      if (no !== buildNo) return;
+      summaries.set(p, { key, values });
+    }
+    renderParts(errors);
+    const incomplete = data.parts.findIndex((p, i) => errors.some((e) => e.part === i));
+    const unchecked = data.parts.findIndex((p) => !p.confirmed.materialPrice);
+    if (errors.length) return status('mut', incomplete < 0 ? errors[0].text : `Деталь ${incomplete + 1}: заполните выделенные поля`);
+    if (unchecked >= 0) return status('mut', `Деталь ${unchecked + 1}: проверьте цену материала`);
+    const r = await buildCalc(template, all);
     const check = parseCalc(r.bytes);
     if (no !== buildNo) return;
-    const rows = input.parts.map((p, i) => {
-      const o = (c) => r.get('Overview', `${c}${9 + i}`), v = (c) => r.get(p.article, c);
-      return `<tr><td>${esc(p.article)}</td><td>${fmt(o('U'), 2)}</td><td>${fmt(v('AT7'), 2)}</td><td>${fmt(v('S37'))}</td><td>${fmt(o('AN'))}</td><td>${fmt(o('BV'), 1)}</td><td>${fmt(o('AN') / o('BV'))}</td></tr>`;
-    }).join('');
     const t = check.totals;
-    $('#result').innerHTML = `<table><tr><th>Артикул</th><th>Цена, ₽</th><th>Мин. цена</th><th>MOQ</th><th>ВМ, ₽/год</th><th>Часы/год</th><th>ВМ/час</th></tr>${rows}</table>`
-      + (check.status === 'ok' ? `<div class="ok">Проверка пройдена. Итого ВМ ${fmt(t.vmYear)} ₽/год, ${fmt(t.hoursYear, 1)} ч/год, ${fmt(t.vmPerHour)} ₽/ч.</div>`
-        : `<div class="err">Проверка калькуляции не пройдена:</div>${list(check.errors.map((e) => e.msg))}`);
+    if (check.status === 'ok') status('ok', `✓ Итого: ВМ ${fmt(t.vmYear)} ₽/год  ·  ${fmt(t.hoursYear, 1)} ч/год  ·  ${fmt(t.vmPerHour)} ₽/ч`);
+    else status('err', `Проверка не пройдена: ${check.errors.map((e) => e.msg).join('; ')}`);
+    const s = summaries.get(data.parts[active])?.values;
+    if (s) $('#result').prepend(el('div', { className: 'mut', textContent: `Деталь ${active + 1}: ${fmt(s.price, 2)} ₽/шт.  ·  мин. ${fmt(s.minPrice, 2)}  ·  MOQ ${fmt(s.moq)}  ·  ${fmt(s.hours, 1)} ч/год` }));
+    if (notice) $('#result').prepend(el('div', { className: 'ok', textContent: notice }));
     built = { bytes: r.bytes, name: `FS_CLC_${(data.common.requestCode || task || 'ПМО').replace(/[^\wА-Яа-яЁё.-]+/g, '_')}_v3.3.xlsx` };
     $('#download').disabled = false;
     $('#save').disabled = check.status !== 'ok';
   } catch (e) {
-    $('#result').innerHTML = `<div class="err">${esc(e.message)}</div>`;
+    if (no === buildNo) status('err', e.message);
   }
 }
 
@@ -153,13 +217,13 @@ $('#save').onclick = async () => {
   $('#save').disabled = true;
   try {
     const r = await api('save', { task, name: file.name, file: b64.enc(file.bytes) });
-    $('#result').innerHTML = `<div class="ok">Файл «${esc(file.name)}» добавлен в поле «Документы».</div>${r.warnings?.length ? `<div class="err">${r.warnings.map(esc).join('<br>')}</div>` : ''}`;
+    notice = `Файл «${file.name}» добавлен в поле «Документы».${r.warnings?.length ? ` ${r.warnings.join('; ')}` : ''}`;
+    $('#result').prepend(el('div', { className: 'ok', textContent: notice }));
   } catch (e) {
-    $('#result').insertAdjacentHTML('afterbegin', `<div class="err">Не сохранено: ${esc(e.message)}</div>`);
+    $('#result').prepend(el('div', { className: 'err', textContent: `Не сохранено: ${e.message}` }));
     $('#save').disabled = false;
   }
 };
-document.addEventListener('focusout', () => { if (!showErrors) { showErrors = true; } });
 
 try {
   if (!task) throw new Error('откройте приложение кнопкой из задачи «Клк»');
@@ -168,6 +232,7 @@ try {
   ctx = await api('context', { task });
   template = b64.dec(ctx.template);
   data = JSON.parse(localStorage.getItem(draftKey()) || 'null') || newData();
+  data.common = requestInfo();
   render();
 } catch (e) {
   $('#app').textContent = `Не удалось открыть: ${e.message}`;
