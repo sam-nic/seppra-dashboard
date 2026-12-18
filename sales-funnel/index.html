@@ -116,102 +116,22 @@ header { background: #64748b; color: #fff; padding: 10px 20px; display: flex; al
     <div class="sub" id="subtitle"></div>
   </div>
   <div class="err" id="err" hidden></div>
-  <div class="stack" id="content">
-    <div class="ex" id="stub" hidden></div>
+  <div class="stack" id="content" hidden>
     <div class="cards" id="f-cards"></div>
     <div class="panel"><div class="head"><h2>ВМ по этапам воронки</h2><span class="sub" id="chart-sub" style="margin:0"></span></div><div id="f-chart"></div></div>
     <div class="panel"><div class="head"><h2>Детали в КП без ответа клиента</h2><span class="sub" id="f-s" style="margin:0"></span></div><div class="tw" id="f-t"></div>
       <div class="hint" id="f-hint"></div></div>
-    <div class="panel"><h2>Поля реестра воронки</h2><ul class="f" id="f-notes"></ul></div>
+    <div class="panel"><div class="head"><h2>По месяцам</h2><span class="sub" style="margin:0">Запросы по дате запроса, КП по дате выдачи. ВМ и часы в год.</span></div><div class="tw" id="f-m"></div></div>
+    <div class="panel" id="gaps-panel"><h2>Чего не хватает в данных</h2><ul class="f" id="f-gaps"></ul></div>
   </div>
 </div>
 
 </main>
 <script>
 
-/* ============================================================================
-   DATA: единственный источник данных страницы. Страница рисуется только из него.
-   Каждый блок ниже сейчас ЗАГЛУШКА с условными значениями.
-   Описание полей, формул и формат: ОПИСАНИЕ_ВОРОНКИ.md
-   Деньги везде: валовая маржа (ВМ), ₽ в месяц, без НДС. Часы: часы наладчика в месяц.
-   ============================================================================ */
-const DATA = {
-
-  // ЗАГЛУШКА: служебные сведения
-  meta: {
-    title: 'Воронка потока ПМО',
-    asOf: '31.10.2026',      // дата среза, дд.мм.гггг. Месяц этой даты = «текущий месяц» для потоков «за месяц»
-    isStub: true             // true: показывать плашку «данные условные»
-  },
-
-  // ЗАГЛУШКА: параметры и нормативы
-  params: {
-    fundHours: 930,          // фонд часов наладчиков в месяц, ч (знаменатель «% фонда»)
-    goalVmPerHour: 12000,    // целевая ВМ на час наладчика, ₽/ч (порог метки «≥ цели» в таблице)
-    unitVm: 144000,          // условная единица по ВМ, ₽ ВМ в месяц
-    unitHours: 12,           // условная единица по часам, ч наладчика в месяц
-    stockNormVm: 650000,     // норма запаса: нижняя граница суммарной ВМ «КП без ответа», ₽ в месяц
-    convWindowMonths: 3      // окно конверсии КП → номинация, месяцев (скользящее)
-  },
-
-  // ЗАГЛУШКА: стадия «Запросы». Срез на asOf
-  requests: {
-    parts: 22,               // деталей в запросах на дату среза (справочно)
-    vm: 1150000,             // суммарная потенциальная ВМ, ₽ в месяц
-    hours: 128,              // суммарные часы наладчика, ч в месяц
-    inflowParts: 7           // поступило деталей за текущий месяц
-  },
-
-  // ЗАГЛУШКА: стадия «КП без ответа». Срез на asOf. Одна запись = одна деталь.
-  // Итоги по стадии (деталей, ВМ, часы) страница считает сама как сумму списка.
-  kpOpen: [
-    { part: 'Деталь А (пример)', channel: 'Действующие клиенты', daysInKp: 12, vm: 168000, hours: 14 },
-    { part: 'Деталь Б (пример)', channel: 'Вне автопрома',       daysInKp: 31, vm:  96000, hours: 10 },
-    { part: 'Деталь В (пример)', channel: 'Действующие клиенты', daysInKp:  5, vm: 150000, hours: 16 },
-    { part: 'Деталь Г (пример)', channel: 'Вне автопрома',       daysInKp: 44, vm:  72000, hours:  9 },
-    { part: 'Деталь Д (пример)', channel: 'Другое',              daysInKp: 19, vm: 210000, hours: 22 },
-    { part: 'Деталь Е (пример)', channel: 'Действующие клиенты', daysInKp:  8, vm:  88000, hours:  8 }
-  ],
-
-  // ЗАГЛУШКА: стадия «КП выдано». Поток за текущий месяц
-  kpIssuedMonth: { parts: 3, vm: 420000, hours: 38 },
-
-  // ЗАГЛУШКА: стадия «Номинации». Поток за текущий месяц
-  nominationsMonth: { parts: 2, vm: 290000, hours: 24 },
-
-  // ЗАГЛУШКА: стадия «Переведено в ППП». Поток за текущий месяц
-  pppMonth: { parts: 1, vm: 150000, hours: 16 },
-
-  // ЗАГЛУШКА: сырьё для конверсии КП → номинация. Суммы ВМ за окно params.convWindowMonths месяцев
-  conversion: {
-    nominationsVm: 610000,   // ВМ номинаций, поступивших в окне, ₽ в месяц
-    kpIssuedVm: 2900000      // ВМ КП, выданных в окне, ₽ в месяц
-  },
-
-  // ЗАГЛУШКА: текст справочной панели «Поля реестра воронки»
-  registryNotes: [
-    'Одна строка — одна деталь в запросе. Идентификаторы: ID запроса, ID позиции (уникальный ключ строки), номер КП. Клиент, сегмент.',
-    'Этап: запрос, КП, номинация, проект подготовки производства (ППП), серия, отказ. Дата входа в каждый этап.',
-    'Из калькуляции: объём в месяц, ВМ на штуку, время цикла, K, размер серии. ВМ в месяц и часы наладчика считаются по ним.',
-    'Причина отказа или потери.'
-  ]
-};
-
-/* ===== проверка данных ===== */
-function validate(D){
-  const miss=[];
-  const need=(o,path,keys)=>keys.forEach(k=>{if(o==null||typeof o[k]!=='number'||!isFinite(o[k]))miss.push(path+'.'+k+' (число)');});
-  if(!D||typeof D!=='object')return ['DATA'];
-  if(!D.meta||typeof D.meta.asOf!=='string')miss.push('meta.asOf (строка дд.мм.гггг)');
-  need(D.params,'params',['fundHours','goalVmPerHour','unitVm','unitHours','stockNormVm','convWindowMonths']);
-  need(D.requests,'requests',['parts','vm','hours','inflowParts']);
-  ['kpIssuedMonth','nominationsMonth','pppMonth'].forEach(k=>need(D[k],k,['parts','vm','hours']));
-  need(D.conversion,'conversion',['nominationsVm','kpIssuedVm']);
-  if(!Array.isArray(D.kpOpen))miss.push('kpOpen (массив)');
-  else D.kpOpen.forEach((r,i)=>{need(r,'kpOpen['+i+']',['daysInKp','vm','hours']);if(typeof r.part!=='string'||typeof r.channel!=='string')miss.push('kpOpen['+i+'].part/channel (строки)');});
-  if(!Array.isArray(D.registryNotes))miss.push('registryNotes (массив строк)');
-  return miss;
-}
+/* Данные: funnel.json из Worker dashboard-seppra (собирает scripts/fetch_funnel.py).
+   Деньги везде: валовая маржа (ВМ), ₽ в год. Часы: часы наладчика в год. */
+let DATA = null;
 
 /* ===== форматирование ===== */
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -221,57 +141,68 @@ const fm=n=>((Math.abs(n)<5000?0:n)/1e6).toFixed(2).replace('.',',');     // м�
 const d1=n=>n.toFixed(1).replace('.',',');
 const pill=([c,t])=>`<span class="pill ${c}">${t}</span>`;
 const thousands=n=>f0(n/1000)+' тыс. ₽';
+const link=(id,text)=>`<a href="https://seppra.planfix.ru/task/${Number(id)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 
 function funCard(lbl,tag,main,unit,sub,st,act){return `<div class="card"><div class="lbl">${lbl}</div><div class="v num">${main}<small>${unit}</small></div><div>${pill(st)} <span class="tag" style="margin-left:4px">${tag}</span></div><div class="t">${sub}</div><div class="act">${act}</div></div>`;}
 
 function render(D){
   const P=D.params, UC_VM=P.unitVm, UC_H=P.unitHours, FUND=P.fundHours, GOAL=P.goalVmPerHour;
   const ucs=(vm,h,parts)=>'<b>В условных единицах:</b> '+d1(vm/UC_VM)+' по ВМ (÷ '+thousands(UC_VM)+'), '+d1(h/UC_H)+' по часам (÷ '+f0(UC_H)+' ч). <span class="sub2">Деталей справочно: '+parts+'.</span>';
-  const ld=h=>'Загрузка '+f0(h)+' ч в месяц, '+(h/FUND*100).toFixed(0)+'% фонда';
+  const ld=h=>'Загрузка '+f0(h)+' ч в год, '+(h/FUND*100).toFixed(0)+'% фонда';
   const kp=D.kpOpen, kvm=kp.reduce((s,r)=>s+r.vm,0), kh=kp.reduce((s,r)=>s+r.hours,0);
-  const q=D.requests, km=D.kpIssuedMonth, n=D.nominationsMonth, p=D.pppMonth;
-  const conv=D.conversion.kpIssuedVm>0?D.conversion.nominationsVm/D.conversion.kpIssuedVm:0;
+  const q=D.requests, km=D.kpIssuedMonth, n=D.nominationsMonth, p=D.pppMonth, c=D.conversion;
+  const base=c.wonVm+c.lostVm, conv=base>0?c.wonVm/base:0;
   const win=P.convWindowMonths+' мес';
   const sSt=kvm>=P.stockNormVm?['good','Запас выше нормы']:['warn','Запас ниже нормы'];
+  const partial=['warn','Данные неполные'];
 
   document.getElementById('title').textContent=D.meta.title;
-  document.getElementById('subtitle').textContent='Срез на '+D.meta.asOf+'. Все показатели в валовой марже (ВМ), ₽ в месяц.';
-  const stub=document.getElementById('stub');stub.hidden=!D.meta.isStub;
-  stub.innerHTML='<b>Заглушка.</b> Источник данных не подключён. Цифры и строки условные, они показывают состав страницы. Запросы и КП без ответа показаны срезом на дату, остальные стадии — за месяц. Норма запаса воронки: от '+fm(P.stockNormVm)+' млн ₽ ВМ в месяц.';
+  document.getElementById('subtitle').textContent='Срез на '+D.meta.asOf+'. Все показатели в валовой марже (ВМ), ₽ в год. Запросов потока: '+D.meta.requests+', других потоков не показано: '+D.meta.otherFlows+'.';
 
   document.getElementById('f-cards').innerHTML=[
-    funCard('В запросах','срез на '+D.meta.asOf,fm(q.vm),' млн ₽/мес','ВМ потенциальная по калькуляциям. '+ld(q.hours)+'. Поступило за месяц: '+q.inflowParts+' деталей.',['na','Учёт'],ucs(q.vm,q.hours,q.parts)),
-    funCard('В КП без ответа','срез на '+D.meta.asOf,fm(kvm),' млн ₽/мес','ВМ потенциальная. '+ld(kh)+'. Норма запаса от '+fm(P.stockNormVm)+' млн ₽.',sSt,ucs(kvm,kh,kp.length)),
-    funCard('КП выдано','за месяц',fm(km.vm),' млн ₽/мес','ВМ по выданным КП. '+ld(km.hours)+'.',['na','Учёт'],ucs(km.vm,km.hours,km.parts)),
-    funCard('Номинации','за месяц',fm(n.vm),' млн ₽/мес','Клиент сказал «да». '+ld(n.hours)+'.',['na','Учёт'],ucs(n.vm,n.hours,n.parts)),
-    funCard('Переведено в ППП','за месяц',fm(p.vm),' млн ₽/мес','Проектный статус подготовки производства. '+ld(p.hours)+'.',['na','Учёт'],ucs(p.vm,p.hours,p.parts)),
-    funCard('КП → номинация',win,pc(conv),'','ВМ номинаций ÷ ВМ выданных КП за '+win+', скользящие. Цена фиксируется в КП, поэтому база — КП.',['na','Учёт'],'<b>Основа расчёта:</b> валовая маржа по калькуляции, количество деталей не используется.')
+    funCard('До выдачи КП','срез на '+D.meta.asOf,fm(q.vm),' млн ₽/год','ВМ по калькуляциям. '+ld(q.hours)+'. Запросов: '+q.count+', из них без расчёта: '+q.noVm+'. Поступило за месяц: '+q.inflow+'.',['na','Учёт'],ucs(q.vm,q.hours,q.parts)),
+    funCard('В КП без ответа','срез на '+D.meta.asOf,fm(kvm),' млн ₽/год','ВМ по калькуляциям. '+ld(kh)+'. Норма запаса от '+fm(P.stockNormVm)+' млн ₽.'+(D.kpOpenNoVm?' Запросов без расчёта: '+D.kpOpenNoVm+'.':''),sSt,ucs(kvm,kh,kp.length)),
+    funCard('КП выдано','за месяц',fm(km.vm),' млн ₽/год','ВМ по выданным КП. '+ld(km.hours)+'.',['na','Учёт'],ucs(km.vm,km.hours,km.parts)),
+    funCard('Номинации','за месяц',fm(n.vm),' млн ₽/год','По дате номинации. '+ld(n.hours)+'.',partial,ucs(n.vm,n.hours,n.parts)),
+    funCard('Переведено в ППП','за месяц',fm(p.vm),' млн ₽/год','Только запросы «в Проекте» с датой перевода. '+ld(p.hours)+'.',partial,ucs(p.vm,p.hours,p.parts)),
+    funCard('КП → номинация',win,base>0?pc(conv):'—','','Выиграно '+fm(c.wonVm)+' из '+fm(base)+' млн ₽ ВМ по запросам с известным концом: выиграно '+c.won+', отказ '+c.lost+'.',partial,
+      '<b>Не использовать для решений.</b> Завершённые без даты номинации ('+c.doneNoNomination+') посчитаны как отказ.')
   ].join('');
 
-  document.getElementById('chart-sub').textContent='Млн ₽ ВМ в месяц, условная единица = '+thousands(UC_VM)+' ВМ или '+f0(UC_H)+' ч наладчика в месяц';
-  const st=[['Запросы','срез',q.vm,q.hours],['КП без ответа','срез',kvm,kh],['Номинации','за месяц',n.vm,n.hours],['ППП','за месяц',p.vm,p.hours]];
+  document.getElementById('chart-sub').textContent='Млн ₽ ВМ в год, условная единица = '+thousands(UC_VM)+' ВМ или '+f0(UC_H)+' ч наладчика в год';
+  const st=[['До КП','срез',q.vm],['КП без ответа','срез',kvm],['Номинации','за месяц',n.vm],['ППП','за месяц',p.vm]];
   const W=Math.max(300,document.getElementById('f-chart').clientWidth||560), LB=W<500?120:150, bh=30, g=20, H=st.length*(bh+g), mx=Math.max(1,...st.map(r=>r[2]));
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="ВМ по этапам воронки">`;
   st.forEach((r,i)=>{const y=i*(bh+g), w=Math.max(4,(W-LB-150)*r[2]/mx);
-    s+=`<text x="0" y="${y+bh/2-2}" style="fill:var(--ink)">${r[0]}</text><text x="0" y="${y+bh/2+11}">${r[1]}</text><rect x="${LB}" y="${y}" width="${w}" height="${bh}" rx="4" fill="var(--brand)" opacity="${1-i*.15}"><title>${r[0]}: ${fm(r[2])} млн ₽ в месяц</title></rect><text class="val" x="${LB+w+8}" y="${y+bh/2+4}">${fm(r[2])} млн ₽</text><text x="${LB+w+8+(W<500?0:76)}" y="${y+bh/2+(W<500?18:4)}" style="fill:var(--muted)">${d1(r[2]/UC_VM)} усл. ед.</text>`;});
+    s+=`<text x="0" y="${y+bh/2-2}" style="fill:var(--ink)">${r[0]}</text><text x="0" y="${y+bh/2+11}">${r[1]}</text><rect x="${LB}" y="${y}" width="${w}" height="${bh}" rx="4" fill="var(--brand)" opacity="${1-i*.15}"><title>${r[0]}: ${fm(r[2])} млн ₽ в год</title></rect><text class="val" x="${LB+w+8}" y="${y+bh/2+4}">${fm(r[2])} млн ₽</text><text x="${LB+w+8+(W<500?0:76)}" y="${y+bh/2+(W<500?18:4)}" style="fill:var(--muted)">${d1(r[2]/UC_VM)} усл. ед.</text>`;});
   document.getElementById('f-chart').innerHTML='<div class="chart">'+s+'</svg></div>';
 
-  document.getElementById('f-s').textContent=kp.length+' деталей, ВМ '+fm(kvm)+' млн ₽ в месяц, '+f0(kh)+' ч в месяц, '+d1(kvm/UC_VM)+' усл. ед.';
-  let t='<table><thead><tr><th>Деталь</th><th>Канал</th><th class="r">Дней в КП</th><th class="r">ВМ, ₽ в месяц</th><th class="r">Часы в месяц</th><th class="r">Усл. ед. по ВМ</th><th class="r">ВМ на час, ₽/ч</th></tr></thead><tbody>';
+  document.getElementById('f-s').textContent=kp.length+' деталей, ВМ '+fm(kvm)+' млн ₽ в год, '+f0(kh)+' ч в год, '+d1(kvm/UC_VM)+' усл. ед.';
+  let t='<table><thead><tr><th>Запрос</th><th>Деталь</th><th class="r">Дней в КП</th><th class="r">ВМ, ₽ в год</th><th class="r">Часы в год</th><th class="r">Усл. ед. по ВМ</th><th class="r">ВМ на час, ₽/ч</th></tr></thead><tbody>';
   kp.slice().sort((x,y)=>y.daysInKp-x.daysInKp).forEach(r=>{const rate=r.hours>0?r.vm/r.hours:0;
-    t+=`<tr><td>${esc(r.part)}</td><td>${esc(r.channel)}</td><td class="r">${r.daysInKp}</td><td class="r">${f0(r.vm)}</td><td class="r">${f0(r.hours)}</td><td class="r">${d1(r.vm/UC_VM)}</td><td class="r"><b>${r.hours>0?f0(rate):'—'}</b> ${rate>=GOAL?'<span class="tag g">≥ '+f0(GOAL)+'</span>':''}</td></tr>`;});
-  document.getElementById('f-t').innerHTML=t+'</tbody></table>';
-  document.getElementById('f-hint').textContent='ВМ в месяц и часы наладчика берутся из калькуляции детали при плановом объёме. ВМ на час сравнивается с целью '+f0(GOAL)+' ₽/ч. Часы показывают, какую часть фонда займут детали, если клиент скажет «да». Количество деталей справочное, главные показатели — ВМ и загрузка в часах.';
-  document.getElementById('f-notes').innerHTML=D.registryNotes.map(x=>'<li>'+esc(x)+'</li>').join('');
+    t+=`<tr><td>${link(r.requestId,r.request)}</td><td>${esc(r.part)}</td><td class="r">${r.daysInKp}</td><td class="r">${f0(r.vm)}</td><td class="r">${f0(r.hours)}</td><td class="r">${d1(r.vm/UC_VM)}</td><td class="r"><b>${r.hours>0?f0(rate):'—'}</b> ${rate>=GOAL?'<span class="tag g">≥ '+f0(GOAL)+'</span>':''}</td></tr>`;});
+  document.getElementById('f-t').innerHTML=kp.length?t+'</tbody></table>':'<div class="sub">Сейчас нет КП без ответа.</div>';
+  document.getElementById('f-hint').textContent='ВМ и часы наладчика берутся из проверенной калькуляции. ВМ на час сравнивается с целью '+f0(GOAL)+' ₽/ч. Часы показывают, какую часть годового фонда займут детали, если клиент скажет «да».';
+
+  let cvm=0, m='<table><thead><tr><th>Месяц</th><th class="r">Запросов</th><th class="r">КП, деталей</th><th class="r">ВМ по КП, ₽</th><th class="r">ВМ с начала года, ₽</th><th class="r">Часы</th></tr></thead><tbody>';
+  D.months.forEach(x=>{cvm+=x.kp.vm;m+=`<tr><td>${esc(x.month)}</td><td class="r">${x.requests}</td><td class="r">${x.kp.parts}</td><td class="r">${f0(x.kp.vm)}</td><td class="r">${f0(cvm)}</td><td class="r">${f0(x.kp.hours)}</td></tr>`;});
+  document.getElementById('f-m').innerHTML=m+'</tbody></table>';
+
+  document.getElementById('gaps-panel').hidden=!D.gaps.length;
+  document.getElementById('f-gaps').innerHTML=D.gaps.map(g=>'<li>'+esc(g.title)+': '+g.items.map(i=>link(i.id,i.title)).join('; ')+'</li>').join('');
 }
 
-function main(){
-  const miss=validate(DATA), err=document.getElementById('err'), box=document.getElementById('content');
-  if(miss.length){err.hidden=false;box.hidden=true;err.textContent='В DATA не хватает или неверны поля:\n• '+miss.join('\n• ');return;}
-  err.hidden=true;box.hidden=false;render(DATA);
+async function main(){
+  const err=document.getElementById('err'), box=document.getElementById('content');
+  try{
+    if(!DATA) DATA=await window.PF.data('funnel.json');
+    err.hidden=true;box.hidden=false;render(DATA);
+  }catch(e){
+    DATA=null;err.hidden=false;box.hidden=true;err.textContent='Не удалось загрузить данные воронки: '+e.message;
+  }
 }
 window.startFunnel = main;
-let _rz;window.addEventListener('resize',()=>{if(!window._dashStarted)return;clearTimeout(_rz);_rz=setTimeout(main,150);});
+let _rz;window.addEventListener('resize',()=>{if(!window._dashStarted||!DATA)return;clearTimeout(_rz);_rz=setTimeout(main,150);});
 
 </script>
 <script type="module">

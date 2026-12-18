@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 config.js
 data/cache.json
+data/funnel.json
+calc-checker/node_modules/

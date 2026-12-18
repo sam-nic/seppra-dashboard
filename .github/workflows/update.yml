@@ -3,6 +3,7 @@ name: Update Planfix Cache
 on:
   schedule:
     - cron: '0 6 * * *'   # каждый день в 06:00 UTC (09:00 МСК)
+    - cron: '0 9 * * *'   # и в 12:00 МСК (воронка пересчитывается дважды в день)
   workflow_dispatch:        # ручной запуск из GitHub UI
 
 jobs:
@@ -30,3 +31,14 @@ jobs:
           curl --fail-with-body -sS -X PUT https://dashboard-seppra.api.misterfix.net/admin/cache.json \
             -H "X-Admin-Key: $DASHBOARD_ADMIN_KEY" -H "Content-Type: application/json" \
             --data-binary @data/cache.json
+
+      - name: Build and upload sales funnel
+        if: ${{ !cancelled() }}
+        env:
+          PLANFIX_TOKEN: ${{ secrets.SEPPRA_PLANFIX_TOKEN }}
+          DASHBOARD_ADMIN_KEY: ${{ secrets.DASHBOARD_ADMIN_KEY }}
+        run: |
+          python scripts/fetch_funnel.py
+          curl --fail-with-body -sS -X PUT https://dashboard-seppra.api.misterfix.net/admin/funnel.json \
+            -H "X-Admin-Key: $DASHBOARD_ADMIN_KEY" -H "Content-Type: application/json" \
+            --data-binary @data/funnel.json
