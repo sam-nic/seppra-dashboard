@@ -28,7 +28,6 @@
   .part { user-select:none; -webkit-user-select:none }
   .bottom { position:relative; margin-top:auto; padding-top:3px }
   .side { display:flex; gap:8px; align-items:stretch }
-  button.xbtn { align-self:center; flex:none; width:36px; height:36px; padding:0; border:0; border-radius:50%; background:#e4e8ef; color:var(--mut); font-size:26px; line-height:1 } button.xbtn:hover { background:var(--acc); color:#fff }
   .overlay { position:fixed; inset:0; z-index:40; background:rgba(20,30,50,.45); display:flex; align-items:center; justify-content:center; padding:16px }
   .modal { position:relative; background:var(--card-bg); border-radius:14px; padding:20px 22px; width:min(500px,100%); box-shadow:0 20px 50px rgba(20,30,60,.3) }
   .modal h2 { font-size:17px; margin:0 28px 8px 0 } .modal p { margin:0 0 14px; overflow-wrap:anywhere }
@@ -40,7 +39,7 @@
   .switch input:checked { background:var(--acc) } .switch input:checked::after { left:18px }
   .top { display:flex; align-items:center; gap:8px }
   .no { flex:none; min-width:18px; height:18px; padding:0 4px; border-radius:9px; border:1px solid #b4bcc9; color:var(--mut); font-size:11px; line-height:1; display:flex; align-items:center; justify-content:center }
-  .part b { flex:1; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .part .top b { flex:1; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .cut { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px }
   .sum { font-weight:600; line-height:1.35; min-width:0 } .sum small { font-weight:400; font-size:12px; color:var(--mut); white-space:nowrap }
   .combo { position:relative } .combo input { width:100% }
@@ -90,14 +89,18 @@
   @media (hover:none) { .part .actions { opacity:1 } }
   /* без висящих слов: короткие тексты делятся на строки поровну, длинные не оставляют одно слово в конце */
   body { text-wrap:pretty } h1, h3, .modal h2, .modal p, .switch span, .part .mut, header p, th, label, .choice { text-wrap:balance }
-  /* панели ввода различаются бледной заливкой, поля остаются белыми */
-  .card[data-tone] { background:var(--tone); border-color:var(--edge) }
-  .card[data-tone=blue] { --tone:#eef4fe; --edge:#d6e3fa } .card[data-tone=orange] { --tone:#fdf5ea; --edge:#f4e3c8 }
-  .card[data-tone=green] { --tone:#eef8f1; --edge:#d3ebda } .card[data-tone=violet] { --tone:#f5f1fc; --edge:#e4daf5 }
-  .card[data-tone=teal] { --tone:#ecf7f8; --edge:#d0e9ec } .card[data-tone=sand] { --tone:#f9f7ef; --edge:#ebe6d3 }
+  /* панели ввода различаются цветом заголовка */
+  .card[data-tone] h3, .card[data-tone] summary { color:var(--ink) }
+  .card[data-tone=blue] { --ink:#1d5fd6 } .card[data-tone=orange] { --ink:#c56a00 } .card[data-tone=green] { --ink:#148a3f }
+  .card[data-tone=violet] { --ink:#7338c4 } .card[data-tone=teal] { --ink:#0f7c86 } .card[data-tone=sand] { --ink:#8a6d1f }
   /* карточки деталей — сводка, а не поля ввода: чуть темнее фона */
   .part { background:#eaecf1; border-color:#d9dde5 }
   .part.active { border-color:var(--acc) } .part.ghost { background:#eaecf1 }
+  /* сводка в карточке как в Planfix: метка тонким серым, значение, единица мелким чёрным */
+  .row { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; line-height:1.4 }
+  .row small { font-weight:300; font-size:11px } .row .lbl { color:var(--mut); margin-right:5px } .row .unit { color:var(--text); margin-left:3px }
+  .row.strong b { font-weight:600; font-size:14px } .row b { font-weight:400 }
+  footer .buttons { align-items:center } button.link { border:0; background:none; padding:0 6px; color:var(--acc); cursor:pointer } button.link:hover { text-decoration:underline }
 </style>
 </head>
 <body>

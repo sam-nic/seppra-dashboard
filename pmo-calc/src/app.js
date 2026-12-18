@@ -227,7 +227,7 @@ function render() {
       el('div', {},
         el('h1', {}, ctx.taskName, el('small', { textContent: APP_VERSION })),
         el('p', { id: 'meta', textContent: meta() })),
-      el('div', { className: 'side' }, el('div', { id: 'totals' }), el('button', { className: 'xbtn', textContent: '×', title: 'Закрыть окно. Черновик сохранён.', ariaLabel: 'Закрыть', onclick: closeApp }))),
+      el('div', { className: 'side' }, el('div', { id: 'totals' }))),
     el('div', { id: 'strip' },
       el('button', { id: 'prev', className: 'arrow', title: 'Предыдущие детали', innerHTML: ICONS.left, onclick: () => step(-1) }),
       el('nav', { id: 'parts', onscroll: arrows }),
@@ -236,6 +236,7 @@ function render() {
     partForm(data.parts[active], active),
   );
   $('#foot').hidden = false;
+  if (!$('#close')) $('#foot .buttons').prepend(el('button', { id: 'close', className: 'link', textContent: 'Закрыть', title: 'Закрыть окно. Черновик сохранён.', onclick: closeApp }));
   changed();
   layout(scroll);
 }
@@ -277,6 +278,10 @@ const ICONS = {
   trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
 };
 
+/** Строка сводки в карточке: метка, значение, единица измерения. */
+const row = (label, value, unit, strong = false) => el('div', { className: `row${strong ? ' strong' : ''}` },
+  el('small', { className: 'lbl', textContent: label }), el('b', { textContent: value || '—' }), value && unit ? el('small', { className: 'unit', textContent: unit }) : null);
+
 /** Ряд карточек деталей: номер, выбор, итоги по каждой, перетаскивание, копия, удаление. */
 function renderParts(errors) {
   renderTotals();
@@ -292,14 +297,18 @@ function renderParts(errors) {
     const card = el('div', { className: `part${i === active ? ' active' : ''}`, tabIndex: 0, onclick: open, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } },
       handle,
       el('div', { className: 'top' }, el('span', { className: 'no', textContent: i + 1 }), el('b', { textContent: p.article.trim() || 'без артикула' })),
-      el('div', { className: 'mut cut', textContent: [p.descr, p.material].filter((v) => v.trim()).join(' · ') || 'без описания' }),
-      el('div', { className: 'mut cut', textContent: p.qtyYear ? `${p.qtyYear} шт./год · ${p.machine}` : p.machine }),
+      el('div', { className: 'mut cut', textContent: p.descr.trim() || 'без описания' }),
+      row('Материал', p.material.trim()),
+      row('В год', p.qtyYear, 'шт.'),
+      row('Станок', p.machine),
       el('div', { className: 'bottom' },
         left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
-          : sum ? el('div', { className: 'sum' },
-            el('div', {}, `${fmt(sum.price, 2)} ₽/шт. `, el('small', { textContent: `мин. ${fmt(sum.minPrice, 2)}` })),
-            el('div', { textContent: `ВМ ${fmt(sum.vm)} ₽/год` }),
-            el('small', { textContent: `MOQ ${fmt(sum.moq)} · ${fmt(sum.hours, 1)} ч/год` }))
+          : sum ? el('div', {},
+            row('Цена', fmt(sum.price, 2), '₽/шт.', true),
+            row('Мин. цена', fmt(sum.minPrice, 2), '₽/шт.'),
+            row('ВМ', fmt(sum.vm), '₽/год', true),
+            row('MOQ', fmt(sum.moq), 'шт.'),
+            row('Часы', fmt(sum.hours, 1), 'ч/год'))
             : el('div', { className: 'mut', textContent: 'считаем…' }),
         el('div', { className: 'actions' },
           icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
