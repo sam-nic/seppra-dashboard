@@ -88,7 +88,7 @@
   .part .actions { opacity:0 } .part:hover .actions, .part.ghost .actions, .part:focus-within .actions { opacity:1 }
   @media (hover:none) { .part .actions { opacity:1 } }
   /* без висящих слов: короткие тексты делятся на строки поровну, длинные не оставляют одно слово в конце */
-  body { text-wrap:pretty } h1, h3, .modal h2, .modal p, .switch span, .part .mut, header p, th, label, .choice { text-wrap:balance }
+  body { text-wrap:pretty } h1, h3, .modal h2, .modal p, .switch span, header p, th, label, .choice { text-wrap:balance }
   /* панели ввода различаются цветом заголовка */
   .card[data-tone] h3, .card[data-tone] summary { color:var(--ink) }
   .card[data-tone=blue] { --ink:#1d5fd6 } .card[data-tone=orange] { --ink:#c56a00 } .card[data-tone=green] { --ink:#148a3f }
@@ -98,7 +98,8 @@
   .part.active { border-color:var(--acc) } .part.ghost { background:#eaecf1 }
   /* сводка в карточке как в Planfix: метка тонким серым, значение, единица мелким чёрным */
   .row { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; line-height:1.4 }
-  .row small { font-weight:300; font-size:11px } .row .lbl { color:var(--mut); margin-right:5px } .row .unit { color:var(--text); margin-left:3px }
+  .row small { font-weight:300; font-size:11px } .row .lbl { color:var(--mut); margin-right:5px } .row span + .lbl { margin-left:10px } .row .sep { color:var(--mut); margin:0 6px }
+  .about { font-size:12px; text-wrap:balance } .row .unit { color:var(--text); margin-left:3px }
   .row.strong b { font-weight:600; font-size:14px } .row b { font-weight:400 }
   footer .buttons { align-items:center } button.link { border:0; background:none; padding:0 6px; color:var(--acc); cursor:pointer } button.link:hover { text-decoration:underline }
   /* крестик строки операции и инструмента: красный, без обводки, на 20% крупнее обычного текста */
@@ -109,6 +110,6 @@
 <main id="app">Загрузка…</main>
 <footer id="foot" hidden><div class="wrap"><div id="result"></div><div class="buttons"><button id="download">Скачать xlsx</button> <button id="save" class="primary">Сохранить в задачу</button></div></div></footer>
 <script src="env.js"></script>
-<script type="module" src="app.js?v=181226.5"></script>
+<script type="module" src="app.js?v=181226.6"></script>
 </body>
 </html>

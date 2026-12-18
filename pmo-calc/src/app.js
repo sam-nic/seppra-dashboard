@@ -278,9 +278,9 @@ const ICONS = {
   trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
 };
 
-/** Строка сводки в карточке: метка, значение, единица измерения. */
-const row = (label, value, unit, strong = false) => el('div', { className: `row${strong ? ' strong' : ''}` },
-  el('small', { className: 'lbl', textContent: label }), el('b', { textContent: value || '—' }), value && unit ? el('small', { className: 'unit', textContent: unit }) : null);
+/** Куски строки сводки: метка тонким серым, значение с мелкой чёрной единицей измерения. */
+const tag = (text) => el('small', { className: 'lbl', textContent: text });
+const val = (value, unit) => el('span', {}, el('b', { textContent: value }), unit ? el('small', { className: 'unit', textContent: unit }) : null);
 
 /** Ряд карточек деталей: номер, выбор, итоги по каждой, перетаскивание, копия, удаление. */
 function renderParts(errors) {
@@ -297,18 +297,14 @@ function renderParts(errors) {
     const card = el('div', { className: `part${i === active ? ' active' : ''}`, tabIndex: 0, onclick: open, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } },
       handle,
       el('div', { className: 'top' }, el('span', { className: 'no', textContent: i + 1 }), el('b', { textContent: p.article.trim() || 'без артикула' })),
-      el('div', { className: 'mut cut', textContent: p.descr.trim() || 'без описания' }),
-      row('Материал', p.material.trim()),
-      row('В год', p.qtyYear, 'шт.'),
-      row('Станок', p.machine),
+      el('div', { className: 'mut about', textContent: [p.descr, p.material].filter((v) => v.trim()).join(' · ') || 'без описания' }),
+      el('div', { className: 'mut cut', textContent: p.qtyYear ? `${p.qtyYear} шт./год · ${p.machine}` : p.machine }),
       el('div', { className: 'bottom' },
         left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
           : sum ? el('div', {},
-            row('Цена', fmt(sum.price, 2), '₽/шт.', true),
-            row('Мин. цена', fmt(sum.minPrice, 2), '₽/шт.'),
-            row('ВМ', fmt(sum.vm), '₽/год', true),
-            row('MOQ', fmt(sum.moq), 'шт.'),
-            row('Часы', fmt(sum.hours, 1), 'ч/год'))
+            el('div', { className: 'row strong' }, val(fmt(sum.price, 2), '₽/шт.'), tag('мин.'), val(fmt(sum.minPrice, 2))),
+            el('div', { className: 'row strong' }, tag('ВМ'), val(fmt(sum.vm), '₽/год')),
+            el('div', { className: 'row' }, tag('MOQ'), val(fmt(sum.moq)), el('span', { className: 'sep', textContent: '·' }), val(fmt(sum.hours, 1), 'ч/год')))
             : el('div', { className: 'mut', textContent: 'считаем…' }),
         el('div', { className: 'actions' },
           icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
