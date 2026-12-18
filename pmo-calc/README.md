@@ -19,6 +19,9 @@
 
 Зависит от `calc-checker/` (xlsx из его node_modules, esbuild из `calc-checker/yandex/node_modules`).
 
+## Версия
+`v.ДДММГГ.N` в шапке формы. Ставит `build.mjs` в `version.json`: номер растёт, если исходники страницы отличаются от закоммиченных; `version.json` коммитить вместе с `app.js`.
+
 ## Где развёрнуто
 - Страница: https://sam-nic.github.io/seppra-dashboard/pmo-calc/?task=НОМЕР (после `build.mjs` закоммитить `app.js`).
 - Функция: Яндекс-облако `pmo-calc-seppra`, `node server/deploy.mjs`; переменные в `~/.config/pmo-calc/env`.

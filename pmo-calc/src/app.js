@@ -150,7 +150,7 @@ function render() {
   $('#app').replaceChildren(
     el('header', {},
       el('div', {},
-        el('h1', { textContent: ctx.taskName }),
+        el('h1', {}, ctx.taskName, el('small', { textContent: APP_VERSION })),
         el('p', { id: 'meta', textContent: meta() })),
       el('div', { id: 'totals' })),
     el('div', { id: 'strip' },
@@ -376,7 +376,7 @@ async function choose() {
       el('b', { textContent: title }), el('span', { textContent: note }));
     const when = draft?.savedAt ? `, сохранён ${new Date(draft.savedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : '';
     $('#app').replaceChildren(el('section', { className: 'card start' },
-      el('h1', { textContent: ctx.taskName }),
+      el('h1', {}, ctx.taskName, el('small', { textContent: APP_VERSION })),
       el('p', { textContent: 'С чего начать?' }),
       draft ? option('Восстановить черновик', `На этом компьютере${when}; ${listed(draft.parts)}`, () => ({ common: requestInfo(draft.common), parts: draft.parts, savedAt: draft.savedAt })) : null,
       fromFile ? option('Взять данные из файла в задаче', `${fromFile.name}; ${listed(fromFile.parts)}`, () => ({ common: requestInfo(fromFile.stamp), parts: fromFile.parts })) : null,
