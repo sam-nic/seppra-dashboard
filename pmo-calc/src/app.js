@@ -127,7 +127,11 @@ function combo(n, key, onInput) {
 
 
 /** Своё окно подтверждения. Возвращает null при отказе, иначе { checked }. */
+/** Неразрывный пробел после коротких предлогов и союзов: они не остаются в конце строки. */
+const nbsp = (t) => String(t).replace(/(?<=^|[\s\u00a0«(])(в|к|с|о|у|и|а|я|на|по|за|из|от|до|не|но|во|со|ко|об)\s+/gi, '$1\u00a0');
+
 function dialog({ title, text, ok, toggle }) {
+  [title, text, toggle] = [title, text, toggle].map((t) => (t ? nbsp(t) : t));
   return new Promise((done) => {
     const box = toggle ? el('input', { type: 'checkbox', role: 'switch' }) : null;
     const close = (answer) => { overlay.remove(); removeEventListener('keydown', esc); done(answer); };
@@ -180,6 +184,7 @@ function partForm(p, i) {
       boxes[g.title] = d;
     } else boxes[g.title] = el('section', { className: 'card' }, el('h3', { textContent: g.title }), grid);
     grid.classList.add(g.title === 'Деталь' ? 'g-part' : 'g-half');
+    boxes[g.title].dataset.tone = { Деталь: 'blue', Обработка: 'orange', Материал: 'green' }[g.title] || 'sand';
   }
   for (const l of LISTS) {
     const table = el('table', {}, el('tr', {}, ...l.fields.map((f) => el('th', { textContent: f.label })), el('th')));
@@ -189,6 +194,7 @@ function partForm(p, i) {
     boxes[l.id] = el('section', { className: 'card' }, el('h3', { textContent: l.title }), ...(p[l.id].length ? [table] : []),
       el('small', { className: 'hint', id: `hint-${l.id}` }),
       el('button', { textContent: '+ добавить', disabled: p[l.id].length >= l.rows.length, onclick: () => { p[l.id].push({}); render(); } }));
+    boxes[l.id].dataset.tone = l.id === 'ops' ? 'violet' : 'teal';
   }
   return el('div', {}, boxes['Деталь'], el('div', { className: 'cols' },
     el('div', {}, boxes['Обработка'], boxes.ops, boxes['Ставки']),
@@ -217,16 +223,16 @@ function stamp() {
 function render() {
   const scroll = $('#parts')?.scrollLeft || 0;
   $('#app').replaceChildren(
-    el('header', {},
+    el('div', { className: 'pinned' }, el('header', {},
       el('div', {},
         el('h1', {}, ctx.taskName, el('small', { textContent: APP_VERSION })),
         el('p', { id: 'meta', textContent: meta() })),
-      el('div', { className: 'side' }, el('div', { id: 'totals' }), el('button', { textContent: 'Закрыть', title: 'Закрыть окно. Черновик сохранён.', onclick: closeApp }))),
+      el('div', { className: 'side' }, el('div', { id: 'totals' }), el('button', { className: 'xbtn', textContent: '×', title: 'Закрыть окно. Черновик сохранён.', ariaLabel: 'Закрыть', onclick: closeApp }))),
     el('div', { id: 'strip' },
       el('button', { id: 'prev', className: 'arrow', title: 'Предыдущие детали', innerHTML: ICONS.left, onclick: () => step(-1) }),
       el('nav', { id: 'parts', onscroll: arrows }),
       el('button', { id: 'next', className: 'arrow', title: 'Следующие детали', innerHTML: ICONS.right, onclick: () => step(1) }),
-      el('button', { id: 'add', textContent: '+ Добавить деталь', onclick: () => addPart(newPart()) })),
+      el('button', { id: 'add', textContent: '+ Добавить деталь', onclick: () => addPart(newPart()) }))),
     partForm(data.parts[active], active),
   );
   $('#foot').hidden = false;
@@ -267,8 +273,8 @@ const ICONS = {
   left: '<svg width="22" height="40" viewBox="0 0 22 40" fill="currentColor"><path d="M19 3 3 20l16 17z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>',
   right: '<svg width="22" height="40" viewBox="0 0 22 40" fill="currentColor"><path d="M3 3l16 17L3 37z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>',
   drag: '<svg width="22" height="10" viewBox="0 0 22 10" fill="currentColor">' + [3, 8, 13, 18].map((x) => `<circle cx="${x + 0.5}" cy="2" r="1.6"/><circle cx="${x + 0.5}" cy="8" r="1.6"/>`).join('') + '</svg>',
-  copy: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
-  trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
+  copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+  trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
 };
 
 /** Ряд карточек деталей: номер, выбор, итоги по каждой, перетаскивание, копия, удаление. */
