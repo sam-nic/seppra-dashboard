@@ -302,7 +302,7 @@ function renderParts(errors) {
       el('div', { className: 'bottom' },
         left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
           : sum ? el('div', {},
-            el('div', { className: 'row strong' }, val(fmt(sum.price, 2), '₽/шт.'), tag('мин.'), val(fmt(sum.minPrice, 2))),
+            el('div', { className: 'row strong' }, tag('Цена'), val(fmt(sum.price, 2), '₽/шт.'), tag('мин.'), el('span', { textContent: fmt(sum.minPrice, 2) })),
             el('div', { className: 'row strong' }, tag('ВМ'), val(fmt(sum.vm), '₽/год')),
             el('div', { className: 'row' }, tag('MOQ'), val(fmt(sum.moq)), el('span', { className: 'sep', textContent: '·' }), val(fmt(sum.hours, 1), 'ч/год')))
             : el('div', { className: 'mut', textContent: 'считаем…' }),

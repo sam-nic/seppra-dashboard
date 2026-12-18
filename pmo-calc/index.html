@@ -98,7 +98,7 @@
   .part.active { border-color:var(--acc) } .part.ghost { background:#eaecf1 }
   /* сводка в карточке как в Planfix: метка тонким серым, значение, единица мелким чёрным */
   .row { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; line-height:1.4 }
-  .row small { font-weight:300; font-size:11px } .row .lbl { color:var(--mut); margin-right:5px } .row span + .lbl { margin-left:10px } .row .sep { color:var(--mut); margin:0 6px }
+  .row small { font-weight:300; font-size:11px } .row .lbl { color:var(--mut); margin-right:5px } .row span + .lbl { margin-left:10px } .row .sep { color:var(--mut); margin:0 6px } .row > span { font-weight:400 }
   .about { font-size:12px; text-wrap:balance } .row .unit { color:var(--text); margin-left:3px }
   .row.strong b { font-weight:600; font-size:14px } .row b { font-weight:400 }
   footer .buttons { align-items:center } button.link { border:0; background:none; padding:0 6px; color:var(--acc); cursor:pointer } button.link:hover { text-decoration:underline }
@@ -110,6 +110,6 @@
 <main id="app">Загрузка…</main>
 <footer id="foot" hidden><div class="wrap"><div id="result"></div><div class="buttons"><button id="download">Скачать xlsx</button> <button id="save" class="primary">Сохранить в задачу</button></div></div></footer>
 <script src="env.js"></script>
-<script type="module" src="app.js?v=181226.6"></script>
+<script type="module" src="app.js?v=181226.7"></script>
 </body>
 </html>
