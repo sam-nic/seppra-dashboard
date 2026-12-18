@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>Калькуляция ПМО</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#dde1e7; --text:#1d2430; --mut:#6b7482; --acc:#2563eb; --err:#c62828; --ok:#1b7f3b; --warn:#fff3cd; }
+  * { box-sizing:border-box } body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text) }
+  main { max-width:980px; margin:0 auto; padding:16px 16px 140px }
+  h1 { font-size:20px; margin:4px 0 12px } h1 small { font-weight:400; color:var(--mut); font-size:12px }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:12px }
+  h2 { font-size:15px; margin:0 0 8px } h3 { font-size:13px; margin:12px 0 6px; color:var(--mut); text-transform:uppercase; letter-spacing:.03em }
+  summary { cursor:pointer; font-size:13px; color:var(--mut); margin-top:12px; text-transform:uppercase }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px 12px }
+  label { display:block; font-size:12px; color:var(--mut) }
+  input,select { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; color:var(--text) }
+  input.bad,select.bad { border-color:var(--err) } input.confirm { background:var(--warn) }
+  table { width:100%; border-collapse:collapse } td,th { padding:3px 4px; text-align:left; font-weight:400 } th { font-size:12px; color:var(--mut) }
+  button { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff } button:disabled { opacity:.5; cursor:default }
+  footer { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:10px 16px; max-height:45vh; overflow:auto }
+  footer div.wrap { max-width:948px; margin:0 auto; display:flex; gap:16px; align-items:flex-start; justify-content:space-between }
+  .err { color:var(--err) } .ok { color:var(--ok) } .mut { color:var(--mut) } ul { margin:4px 0; padding-left:18px }
+  .row { display:flex; justify-content:space-between; align-items:center }
+</style>
+</head>
+<body>
+<main id="app">Загрузка…</main>
+<footer id="foot" hidden><div class="wrap"><div id="result"></div><div><button id="download">Скачать xlsx</button> <button id="save" class="primary">Сохранить в задачу</button></div></div></footer>
+<script src="env.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
