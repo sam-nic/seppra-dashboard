@@ -22,8 +22,8 @@ export const GROUPS = [
   { title: 'Деталь', fields: [
     f('article', 'AN13', 'Артикул', 'text', { req }),
     f('descr', 'AN14', 'Описание', 'text', { req }),
-    f('complexity', 'BC15', 'Сложность (1–3)', 'num', { req, min: 1, max: 3, def: 'complexity' }),
-    f('machine', 'P21', 'Тип станка', 'select', { req, options: ['ЧПУ', 'Автомат'], def: 'machine' }),
+    f('complexity', 'BC15', 'Сложность (1–3)', 'num', { req, min: 1, max: 3, def: 'complexity', chips: ['1', '2', '3'] }),
+    f('machine', 'P21', 'Тип станка', 'select', { req, chips: ['ЧПУ', 'Автомат'], def: 'machine' }),
     f('qtyYear', 'CM22', 'Потребность, шт./год', 'num', { req, min: 1 }),
     f('qtyMonth', 'CM23', 'Потребность, шт./мес.', 'num', { req, min: 1 }),
     f('priceKp', 'AT8', 'Цена КП (факт), руб./шт.', 'num'),

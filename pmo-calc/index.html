@@ -8,30 +8,45 @@
 <style>
   :root { --bg:#f4f5f7; --card:#fff; --line:#e1e4ea; --text:#1d2430; --mut:#6b7482; --acc:#2563eb; --err:#c62828; --ok:#1b7f3b; --warn:#fff6d6; }
   * { box-sizing:border-box } body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text) }
-  main { max-width:1000px; margin:0 auto; padding:20px 16px 130px }
-  header { margin-bottom:16px } h1 { font-size:20px; margin:0 0 2px } header p { margin:0; color:var(--mut); white-space:pre-wrap }
-  nav { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px }
-  .part { width:232px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; text-align:left }
+  main { padding:16px 20px 120px }
+  header { display:flex; flex-wrap:wrap; gap:12px 24px; justify-content:space-between; align-items:center; margin-bottom:14px }
+  #totals { display:flex; gap:8px } #totals div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px 14px; min-width:110px }
+  #totals small { display:block; color:var(--mut); font-size:11px } #totals b { font-size:17px } h1 { font-size:20px; margin:0 0 2px } header p { margin:0; color:var(--mut); white-space:pre-wrap }
+  nav { display:flex; gap:10px; margin-bottom:14px; overflow-x:auto; padding-bottom:8px }
+  .part { flex:0 0 244px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; text-align:left; display:flex; flex-direction:column }
   .part:hover { border-color:#b9c2d0 } .part.active { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc) inset }
-  .part b { display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .part.drag { opacity:.75; border-style:dashed; border-color:var(--acc); background:#eef4ff }
+  .top { display:flex; align-items:center; gap:8px; margin-bottom:4px }
+  .no { flex:none; min-width:26px; height:26px; padding:0 6px; border-radius:8px; background:var(--acc); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center }
+  .part b { flex:1; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .cut { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px }
   .sum { display:flex; flex-direction:column; font-weight:600; margin-top:4px } .part .err { margin-top:4px }
-  .actions { display:flex; gap:12px; margin-top:8px } .actions button { border:0; padding:0; background:none; color:var(--acc); font-size:12px }
-  .part.add { width:150px; border-style:dashed; color:var(--acc); text-align:center; background:none }
+  .actions { display:flex; justify-content:flex-end; gap:4px; margin-top:auto; padding-top:6px }
+  button.icon { border:0; padding:5px; background:none; color:var(--mut); display:flex; border-radius:6px } button.icon:hover { background:#eef1f6; color:var(--acc) }
+  button.handle { cursor:grab; touch-action:none; margin-right:-4px } .part.drag .handle { cursor:grabbing }
+  .part.add { flex-basis:150px; position:sticky; right:0; border-style:dashed; color:var(--acc); text-align:center; justify-content:center; background:var(--bg) }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr)); gap:0 12px; align-items:start }
   .card { display:block; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px }
   h3 { font-size:14px; margin:0 0 10px } summary { cursor:pointer; color:var(--mut) } details[open] summary { margin-bottom:10px }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px 14px; align-items:end }
-  label { display:block; font-size:12px; color:var(--mut) }
-  input,select { display:block; width:100%; height:36px; margin-top:3px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:14px system-ui,sans-serif; background:#fff; color:var(--text) }
-  input:focus,select:focus { outline:2px solid var(--acc); outline-offset:-1px }
-  input.empty,select.empty { border-color:#eba5a5; background:#fff6f6 } input.bad,select.bad { border-color:var(--err) }
+  .grid { display:grid; gap:4px 14px; align-items:end }
+  .g-part { grid-template-columns:repeat(12,minmax(0,1fr)) } .g-part > .field { grid-column:span 2 }
+  .g-part > .f-article { grid-column:span 3 } .g-part > .f-descr { grid-column:span 5 }
+  .g-half { grid-template-columns:repeat(6,minmax(0,1fr)) } .g-half > .field { grid-column:span 2 } .g-half > .f-material { grid-column:span 4 }
+  @media (max-width:760px) { .grid > .field.f-article, .grid > .field { grid-column:1 / -1 } }
+  .field { display:block; font-size:12px; color:var(--mut) }
+  .chips { display:flex; gap:6px; margin-top:3px } .chips button { flex:1; height:36px; padding:0 8px; font-size:14px; color:var(--text) }
+  .chips button.on { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600 }
+  .chips.bad button,.chips.empty button { border-color:var(--err) }
+  input { display:block; width:100%; height:36px; margin-top:3px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:14px system-ui,sans-serif; background:#fff; color:var(--text) }
+  input:focus { outline:2px solid var(--acc); outline-offset:-1px }
+  input.empty { border-color:#eba5a5; background:#fff6f6 } input.bad { border-color:var(--err) }
   input.confirm { background:var(--warn); border-color:#e5c352 }
   .hint { display:block; color:var(--err); font-size:11px; min-height:16px } input.confirm + .hint { color:#8a6d0b }
   table { width:100%; border-collapse:collapse; margin-bottom:8px } td,th { padding:3px 8px 3px 0; text-align:left; font-weight:400 } th { font-size:12px; color:var(--mut) } td.x { width:40px }
   button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer }
   button.primary { background:var(--acc); border-color:var(--acc); color:#fff } button:disabled { opacity:.45; cursor:default }
   footer { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:12px 16px }
-  footer div.wrap { max-width:968px; margin:0 auto; display:flex; gap:16px; align-items:center; justify-content:space-between }
+  footer div.wrap { display:flex; gap:16px; align-items:center; justify-content:space-between }
   footer .buttons { display:flex; gap:8px; white-space:nowrap }
   .err { color:var(--err) } .ok { color:var(--ok); white-space:pre-wrap } .mut { color:var(--mut); white-space:pre-wrap }
 </style>
