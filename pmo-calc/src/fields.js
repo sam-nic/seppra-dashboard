@@ -5,7 +5,7 @@
 export const DEFAULT_KEYS = {
   vmTarget: 4, vmMin: 10, complexity: 11, machine: 12, materialPrice: 13,
   setupShare: 14, chipPrice: 15, scrapPrice: 16, operatorLoad: 17,
-  toolList: 18, // названия инструмента через «;», подсказки в форме
+  toolList: 18, opList: 19, // названия инструмента и операций через «;», подсказки в форме
 };
 
 const f = (id, cell, label, type = 'num', more = {}) => ({ id, cell, label, type, ...more });
@@ -58,7 +58,7 @@ export const GROUPS = [
 ];
 
 export const LISTS = [
-  { id: 'ops', title: 'Внешние операции', rows: [49, 50, 51], fields: [f('name', 'F', 'Операция', 'text', { was: 'E' }), f('price', 'U', 'Цена, руб./шт.'), f('overhead', 'Z', 'Накладные, %')] },
+  { id: 'ops', title: 'Внешние операции', rows: [49, 50, 51], fields: [f('name', 'F', 'Операция', 'text', { was: 'E', suggest: 'opList' }), f('price', 'U', 'Цена, руб./шт.'), f('overhead', 'Z', 'Накладные, %')] },
   { id: 'tools', title: 'Инструмент', rows: [57, 58, 59, 60, 61, 62, 63, 64, 65], fields: [f('name', 'BR', 'Наименование', 'text', { was: 'BQ', suggest: 'toolList' }), f('price', 'CG', 'Цена, руб.'), f('norm', 'CL', 'Стойкость, деталей на единицу')] },
 ];
 

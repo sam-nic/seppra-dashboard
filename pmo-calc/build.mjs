@@ -12,7 +12,7 @@ fs.rmSync(here + 'dist', { recursive: true, force: true });
 // Версия страницы v.ДДММГГ.N: N — номер публикации за дату. Растёт сама, если исходники отличаются от закоммиченных.
 function version() {
   const hash = createHash('sha256');
-  for (const f of ['index.html', 'env.js', 'favicon.svg', ...fs.readdirSync(here + 'src').sort().map((n) => 'src/' + n)]) hash.update(f).update(fs.readFileSync(here + f));
+  for (const f of ['index.html', 'env.js', 'favicon.svg', ...fs.readdirSync(here + 'src').sort().map((n) => 'src/' + n)]) hash.update(f).update(fs.readFileSync(here + f, 'utf8').replace(/app\.js\?v=[\d.]+/, 'app.js'));
   const sha = hash.digest('hex').slice(0, 12);
   let last = {};
   try { last = JSON.parse(execFileSync('git', ['show', 'HEAD:./version.json'], { cwd: here, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { /* ещё не коммитили */ }
@@ -23,6 +23,8 @@ function version() {
   return next;
 }
 const VERSION = version();
+// номер в адресе скрипта: иначе браузер ещё 10 минут показывает прежний app.js из кэша
+fs.writeFileSync(here + 'index.html', fs.readFileSync(here + 'index.html', 'utf8').replace(/src="app\.js[^"]*"/, `src="app.js?v=${VERSION.slice(2)}"`));
 await build({ ...common, entryPoints: ['src/app.js'], outfile: 'dist/web/app.js', format: 'esm', platform: 'browser', minify: true, define: { APP_VERSION: JSON.stringify(VERSION) } });
 // GitHub Pages отдаёт файлы из репозитория как есть, поэтому собранный скрипт лежит рядом со страницей
 fs.copyFileSync(here + 'dist/web/app.js', here + 'app.js');

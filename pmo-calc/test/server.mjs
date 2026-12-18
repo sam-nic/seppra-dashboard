@@ -33,12 +33,13 @@ assert.equal(writes[2][0], 4);
 assert.deepEqual(writes[2][1], { 33638: 3801651, 33644: 325.6 });
 // новый инструмент в список
 let tools = 'Отрезной; Накатка', limit = 100;
-planfix.toolList = async () => tools;
-planfix.setToolList = async (text) => { tools = text.slice(0, limit); };
+planfix.list = async (key) => (key === 'opList' ? 'Покрытие' : tools);
+planfix.setList = async (key, text) => { if (key === 'toolList') tools = text.slice(0, limit); };
 assert.equal((await run({ action: 'addTool', session, name: ' отрезной ' }, deps)).toolList, 'Отрезной; Накатка');
 assert.equal((await run({ action: 'addTool', session, name: 'Фреза; 8' }, deps)).toolList, 'Отрезной; Накатка; Фреза 8');
 assert.equal((await run({ action: 'addTool', session, name: '  ' }, deps)).error, 'name');
 assert.equal((await run({ action: 'addTool', name: 'Сверло' }, deps)).error, 'auth');
+assert.deepEqual(await run({ action: 'addTool', session, list: 'opList', name: 'покрытие' }, deps), { opList: 'Покрытие' });
 limit = tools.length;
 assert.equal((await run({ action: 'addTool', session, name: 'Сверло' }, deps)).error, 'full');
 assert.equal(tools, 'Отрезной; Накатка; Фреза 8'); // обрезанный список не остаётся

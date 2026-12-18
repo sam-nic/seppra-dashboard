@@ -49,12 +49,12 @@ export function planfixClient(token, fetchImpl = fetch) {
       const byKey = new Map(j.directoryEntries.map((e) => [e.key, value(e, DIR.value)]));
       return Object.fromEntries(Object.entries(DEFAULT_KEYS).map(([k, key]) => [k, byKey.get(key) ?? '']));
     },
-    // список инструмента — одна запись «Нормативов», названия через «; »
-    async toolList() {
+    // списки инструмента и операций — по записи «Нормативов», названия через «; »
+    async list(key) {
       const j = await post(`directory/${DIR.id}/entry/list`, { offset: 0, pageSize: 100, fields: `key,${DIR.value}` });
-      return String(value(j.directoryEntries.find((e) => e.key === DEFAULT_KEYS.toolList) || {}, DIR.value) || '');
+      return String(value(j.directoryEntries.find((e) => e.key === DEFAULT_KEYS[key]) || {}, DIR.value) || '');
     },
-    setToolList: (text) => post(`directory/${DIR.id}/entry/${DEFAULT_KEYS.toolList}?silent=true`, { customFieldData: [{ field: { id: DIR.value }, value: text }] }),
+    setList: (key, text) => post(`directory/${DIR.id}/entry/${DEFAULT_KEYS[key]}?silent=true`, { customFieldData: [{ field: { id: DIR.value }, value: text }] }),
     async upload(name, bytes) {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
@@ -105,20 +105,21 @@ export async function route(req, { env, planfix, template, fetchImpl = fetch }) 
       request: { code: t.name.match(/(ПМО_\d+)/)?.[1] || '', number: parent ? String(parent.id) : '', date: isoDate(parent?.dateTime) },
     };
   }
-  if (req.action === 'addTool') {
+  if (req.action === 'addTool') { // дописать название в список: инструмента (по умолчанию) или операций
+    const key = req.list === 'opList' ? 'opList' : 'toolList';
     const name = String(req.name || '').replace(/[;\s]+/g, ' ').trim();
-    if (!name || name.length > 60) fail('name', 'название инструмента: от 1 до 60 символов');
-    const old = await planfix.toolList();
+    if (!name || name.length > 60) fail('name', 'название: от 1 до 60 символов');
+    const old = await planfix.list(key);
     const list = old.split(';').map((v) => v.trim()).filter(Boolean);
-    if (list.some((v) => v.toLowerCase() === name.toLowerCase())) return { toolList: old };
+    if (list.some((v) => v.toLowerCase() === name.toLowerCase())) return { [key]: old };
     const next = [...list, name].join('; ');
-    await planfix.setToolList(next);
+    await planfix.setList(key, next);
     // поле короткое текстовое: если Planfix обрезал список, возвращаем прежний
-    if (await planfix.toolList() !== next) {
-      await planfix.setToolList(old);
-      fail('full', 'список инструмента не помещается в поле «Значение» в «Нормативах»');
+    if (await planfix.list(key) !== next) {
+      await planfix.setList(key, old);
+      fail('full', 'список не помещается в поле «Значение» в «Нормативах»');
     }
-    return { toolList: next };
+    return { [key]: next };
   }
   if (req.action === 'save') {
     const t = await calcTask(planfix, req.task);

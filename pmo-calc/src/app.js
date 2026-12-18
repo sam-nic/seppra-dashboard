@@ -94,9 +94,9 @@ function combo(n, key, onInput) {
   const add = async (name) => {
     close();
     try {
-      ctx.defaults[key] = (await api('addTool', { name })).toolList;
+      ctx.defaults[key] = (await api('addTool', { name, list: key }))[key];
       pick(name);
-      notice = `«${name}» добавлен в список инструмента.`; // после pick: правка поля сбрасывает прежнее сообщение
+      notice = `Добавлено в список: «${name}».`; // после pick: правка поля сбрасывает прежнее сообщение
     } catch (e) { status('err', `Не добавлено в список: ${e.message}`); }
   };
   const mark = () => items.forEach((item, i) => item.node.classList.toggle('on', i === at));
