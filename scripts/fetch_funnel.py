@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Воронка потока ПМО: собирает data/funnel.json из полей Planfix (seppra).
-Файлы калькуляций не читает: по деталям берёт таблицу из поля «Результат проверки
-документов» (33636) задачи «Клк», итоги запроса из «ВМ в год» / «Часы в год».
+Файлы калькуляций не читает: детали берёт из аналитики «Детали калькуляции» задачи «Клк»
+(пока не перенесены, из таблицы в поле «Результат проверки документов», 33636), итоги запроса из «ВМ в год» / «Часы в год».
 Решения по расчёту: созвон 18.11 (alfa 98031).
 """
 import html, json, os, re, time, urllib.request, urllib.error
@@ -17,6 +17,7 @@ OUT = os.path.join(os.path.dirname(__file__), '..', 'data', 'funnel.json')
 FLOW = 'ПМО'
 REQUEST_TEMPLATES = (127492, 364199)
 CALC_TEMPLATE = 135979
+PARTS_DATATAG = 2742           # «Детали калькуляции»
 NORMS_DIRECTORY = 2182
 NORMS = {                      # название строки справочника «Нормативы» начинается с ...
     'fundHours': 'Фонд часов',
@@ -102,6 +103,25 @@ def parse_parts(result_html):
     return parts
 
 
+def load_parts():
+    """Детали из аналитики, сгруппированные по задаче «Клк»."""
+    by_task, offset = {}, 0
+    while True:
+        page = api(f'datatag/{PARTS_DATATAG}/entry/list',
+                   {'offset': offset, 'pageSize': 100, 'fields': 'key,task,11520,11522,11524,11528'})
+        if page.get('result') == 'fail':
+            raise RuntimeError(f'аналитика деталей: {str(page)[:300]}')
+        entries = page.get('dataTagEntries') or []
+        for e in sorted(entries, key=lambda x: x['key']):
+            v = {c['field']['id']: c.get('value') for c in e.get('customFieldData') or []}
+            by_task.setdefault((e.get('task') or {}).get('id'), []).append(
+                {'name': v.get(11520) or '', 'vm': v.get(11522) or 0, 'hours': v.get(11524) or 0,
+                 'price': v.get(11528) or ''})
+        if len(entries) < 100:
+            return by_task
+        offset += 100
+
+
 def load_params():
     page = api(f'directory/{NORMS_DIRECTORY}/entry/list',
                {'offset': 0, 'pageSize': 100, 'fields': 'key,name,5630,5632,5634,5636'})
@@ -145,6 +165,7 @@ def build():
         if parent not in calcs or c['id'] > calcs[parent]['id']:
             calcs[parent] = c
 
+    tagged = load_parts()
     requests, other_flows, mismatch = [], 0, []
     for t in raw:
         status = t['status']['id']
@@ -155,7 +176,8 @@ def build():
             other_flows += 1
             continue
         calc = calcs.get(t['id'])
-        parts = parse_parts(field(calc, F_RESULT) if calc else None)
+        # аналитика, а для ещё не перенесённых калькуляций таблица в результате проверки
+        parts = (tagged.get(calc['id']) or parse_parts(field(calc, F_RESULT))) if calc else []
         vm, hours = field(t, F_VM), field(t, F_HOURS)
         title = re.sub(r'^Запрос\s+', '', html.unescape(t['name']))
         if parts and vm and abs(sum(p['vm'] for p in parts) - vm) > max(1000, vm * 0.01):
