@@ -87,7 +87,7 @@ function partBlock(p, i) {
     p[l.id].forEach((row, j) => table.append(el('tr', {},
       ...l.fields.map((f) => el('td', {}, input(f, row[f.id], (v) => { row[f.id] = v; }))),
       el('td', {}, el('button', { textContent: '×', onclick: () => { p[l.id].splice(j, 1); render(); } })))));
-    s.append(el('h3', { textContent: l.title }), p[l.id].length ? table : null,
+    s.append(el('h3', { textContent: l.title }), ...(p[l.id].length ? [table] : []),
       el('button', { textContent: '+ добавить', disabled: p[l.id].length >= l.rows.length, onclick: () => { p[l.id].push({}); render(); } }));
   }
   return s;
