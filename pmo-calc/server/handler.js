@@ -1,5 +1,5 @@
 // Серверная часть (Yandex Cloud Functions, ?integration=raw: приходит только тело запроса).
-// Секреты только здесь: PLANFIX_TOKEN, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SESSION_SECRET.
+// Переменные функции: PLANFIX_TOKEN, SESSION_SECRET, OAUTH_CLIENT_ID (приложение публичное, только PKCE, секрета нет).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { parseCalc } from '../../calc-checker/src/parse.js';
 import { formatResult } from '../../calc-checker/src/format.js';
@@ -62,7 +62,7 @@ export async function route(req, { env, planfix, template, fetchImpl = fetch }) 
   if (req.action === 'config') return { authorizeUrl: `${ACCOUNT}/api/v2/oauth/authorize`, clientId: env.OAUTH_CLIENT_ID };
   if (req.action === 'auth') {
     const r = await fetchImpl(`${ACCOUNT}/api/v2/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: req.code, code_verifier: req.verifier, redirect_uri: req.redirectUri, client_id: env.OAUTH_CLIENT_ID, client_secret: env.OAUTH_CLIENT_SECRET }) });
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: req.code, code_verifier: req.verifier, redirect_uri: req.redirectUri, client_id: env.OAUTH_CLIENT_ID }) });
     const t = await r.json();
     if (!t.access_token) fail('login', 'Planfix не подтвердил вход');
     const u = await (await fetchImpl(`${ACCOUNT}/api/v2/oauth/userinfo`, { headers: { Authorization: `Bearer ${t.access_token}` } })).json();

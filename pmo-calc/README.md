@@ -19,7 +19,11 @@
 
 Зависит от `calc-checker/` (xlsx из его node_modules, esbuild из `calc-checker/yandex/node_modules`).
 
+## Где развёрнуто
+- Страница: https://sam-nic.github.io/seppra-dashboard/pmo-calc/?task=НОМЕР (после `build.mjs` закоммитить `app.js`).
+- Функция: Яндекс-облако `pmo-calc-seppra`, `node server/deploy.mjs`; переменные в `~/.config/pmo-calc/env`.
+- OAuth-приложение в seppra «Калькуляция ПМО»: публичный клиент (PKCE), без секрета.
+
 ## Не сделано
-Функция в Яндекс-облаке (переменные PLANFIX_TOKEN, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SESSION_SECRET),
-OAuth-приложение в seppra, публикация страницы, автодеплой из GitHub, кнопка в задаче «Клк».
+Публичный доступ к функции (переключатель в консоли), автодеплой из GitHub, кнопка в задаче «Клк».
 Не проверено: открытие файла в Excel, вызов функции из браузера (CORS), права токена на загрузку файла.

@@ -44,8 +44,6 @@ await wait(await post(`${API}/versions`, { functionId: fn.id, runtime: 'nodejs22
 console.log('версия выложена');
 
 // Публичный вызов: без него браузер сотрудника не достучится. Доступ к данным закрыт входом через Planfix.
-const access = await call(`${API}/functions/${fn.id}:listAccessBindings`, { headers });
-if (!(access.accessBindings || []).some((b) => b.subject.id === 'allUsers')) {
-  await wait(await post(`${API}/functions/${fn.id}:updateAccessBindings`, { accessBindingDeltas: [{ action: 'ADD', accessBinding: { roleId: 'functions.functionInvoker', subject: { id: 'allUsers', type: 'system' } } }] }));
-  console.log('функция сделана публичной');
-}
+// У сервисного аккаунта может не быть на это права: тогда переключатель «Публичная функция» включается в консоли.
+const ping = await fetch(`https://functions.yandexcloud.net/${fn.id}?integration=raw`, { method: 'POST', body: '{"action":"config"}' });
+console.log(ping.status === 403 ? `функция НЕ публичная: https://console.yandex.cloud/folders/${folderId}/functions/functions/${fn.id}/overview` : `вызов отвечает ${ping.status}`);
