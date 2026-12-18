@@ -1,4 +1,5 @@
-// calc-check-seppra: проверка калькуляций ПМО/ПЛД. Ничего не пишет в Planfix: принимает файл(ы), возвращает результат.
+// calc-check-seppra: проверка калькуляций ПМО/ПЛД. Принимает файл(ы), возвращает результат;
+// при наличии секрета PLANFIX_TOKEN сам пишет детали в аналитику «Детали калькуляции» задачи.
 //
 // POST /check, заголовок X-Check-Key (секрет CHECK_KEY).
 //  Вариант 1: multipart/form-data: поле task, поля file (один или несколько .xlsx).
@@ -8,6 +9,7 @@
 
 import { parseCalc } from '../../src/parse.js';
 import { formatResult, formatErrors, formatManualAccepted } from '../../src/format.js';
+import { writeParts } from '../../src/planfix.js';
 
 // --- Проверка адреса вызывающего в режиме НАБЛЮДЕНИЯ: ничего не отклоняем, только помечаем запись в журнале.
 // ipListed: адрес есть в списке PLANFIX_IPS (wrangler vars). ipInDemonDns: адрес входит в A-записи demon.planfix.com
@@ -154,13 +156,21 @@ export default {
     const cur = input.current || {};
     const manualOk = res.status === 'manual' && cur.vmYear > 0 && cur.hoursYear > 0;
     if (manualOk) { res.status = 'ok'; res.totals = { parts: 0, vmYear: cur.vmYear, hoursYear: cur.hoursYear }; }
+    // Детали пишем в аналитику задачи. Непрошедшая проверка убирает прежние строки, чтобы не показывать старые цифры.
+    // Если записать не удалось, таблица остаётся в тексте результата, как раньше.
+    let analytics = null;
+    const taskId = Number(input.task);
+    if (env.PLANFIX_TOKEN && Number.isInteger(taskId) && taskId > 0 && !manualOk) {
+      try { analytics = await writeParts(taskId, res.status === 'ok' ? res.parts : [], env.PLANFIX_TOKEN); }
+      catch (e) { console.log(JSON.stringify({ event: 'analytics-error', task: taskId, error: String(e.message || e) })); }
+    }
     const html = manualOk
       ? formatManualAccepted(cur, { fileName: f.name, version: res.templateVersion, date: checkedAt })
-      : formatResult(res, { fileName: f.name, date: checkedAt });
+      : formatResult(res, { fileName: f.name, date: checkedAt, noTable: !!analytics });
     logCall(req, env, ctx, { result: res.status, passed: res.status === 'ok', task: input.task, file: f.name, parts: res.parts.length, files: files.length, http: 200, ms: Date.now() - t0 });
     return json({
       task: input.task, status: res.status, passed: res.status === 'ok', manualAccepted: manualOk, checkedAt: checkedAt.toISOString(),
-      html, file: { name: f.name }, format: res.format, flow: res.flow || 'ПМО', templateVersion: res.templateVersion || null,
+      html, analytics, file: { name: f.name }, format: res.format, flow: res.flow || 'ПМО', templateVersion: res.templateVersion || null,
       vmYear: res.totals ? Math.round(res.totals.vmYear) : null,
       hoursYear: res.totals ? Math.round(res.totals.hoursYear * 10) / 10 : null,
       parts: res.parts.map((p) => ({ sheet: p.sheet, descrip: p.descrip, vmYear: Math.round(p.vmYear), hoursYear: Math.round(p.hoursYear * 10) / 10 })),

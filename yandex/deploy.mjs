@@ -55,7 +55,7 @@ function versionRequest() {
     body: {
       functionId: FUNCTION_ID, runtime: RUNTIME, entrypoint: 'index.handler',
       resources: { memory: String(256 * 1024 * 1024) }, executionTimeout: '30s',
-      environment: { CHECK_KEY: checkKey },
+      environment: { CHECK_KEY: checkKey, PLANFIX_TOKEN: fs.readFileSync(path.join(os.homedir(), '.config/calc-check/planfix_token'), 'utf8').trim() },
       description: `deploy ${new Date().toISOString()}`,
       content: zip.toString('base64'),
     },

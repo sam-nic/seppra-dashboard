@@ -51,7 +51,7 @@ function groupedErrors(errors) {
   return out;
 }
 
-export function formatResult(result, { fileName, fileId, date } = {}) {
+export function formatResult(result, { fileName, fileId, date, noTable } = {}) {
   const ctx = { fileName, version: result.templateVersion, label: result.templateLabel, date };
   const oldTpl = result.warnings.filter((w) => w.code === 'old-template').map((w) => `<p>⚠️ ${esc(w.msg)}</p>`);
   if (result.status === 'manual') {
@@ -65,16 +65,19 @@ export function formatResult(result, { fileName, fileId, date } = {}) {
   const lines = [head('✅', ctx), ...oldTpl];
   for (const w of result.warnings.filter((w) => w.code !== 'legacy' && w.code !== 'old-template')) lines.push(`<p>⚠️ ${esc(w.msg)}</p>`);
 
+  // Детали записаны в аналитику: таблицу выводит динамический блок задачи.
+  if (noTable) return lines.join('\n');
+
   // Таблица в стиле таблиц Seppra (динамические блоки): класс pf-ckeditor-table, шапка #eeeeee,
   // серый мелкий жирный шрифт заголовков, числа выровнены вправо, жирным только «Итого».
   const machine = result.parts.every((p) => p.hoursKind === 'машино-часы');
   const headCell = (text, w) => `<td style="background-color:#eeeeee${w ? `; text-align:center; width:${w}px` : ''}"><span style="color:#808080"><span style="font-size:12px"><strong>${text}</strong></span></span></td>`;
   const num = (text, w) => `<td style="text-align:right; width:${w}px">${text}</td>`;
-  const header = `<tr>${headCell('Деталь')}${headCell(result.layout === 'injection-08122026' ? 'ВМ литья в год, ₽' : 'ВМ в год, ₽', 110)}${headCell(machine ? 'Машино-часы в год' : 'Часы наладчика в год', 130)}${headCell('ВМ на час, ₽', 100)}${headCell('Цена', 130)}</tr>`;
-  const row = (name, vm, hours, price) => `<tr><td>${name}</td>${num(rub(vm), 110)}${num(dec1(hours), 130)}${num(hours > 0 ? rub(vm / hours) : '—', 100)}<td>${price}</td></tr>`;
-  const rows = result.parts.map((p) => row(`${esc(p.label || p.sheet)}${p.oneOff ? ' <small>(разовый заказ)</small>' : ''}`, p.vmYear, p.hoursYear, esc(p.priceSource)));
+  const header = `<tr>${headCell('Деталь')}${headCell('ВМ в год, ₽', 110)}${headCell(machine ? 'Машино-часы в год' : 'Часы наладчика в год', 130)}${headCell(result.flow === 'ПЛД' ? 'ВМ литья на час, ₽' : 'ВМ на час, ₽', 100)}${headCell('Цена', 130)}</tr>`;
+  const row = (name, vm, hours, price, perHour) => `<tr><td>${name}</td>${num(rub(vm), 110)}${num(dec1(hours), 130)}${num(Number.isFinite(perHour) ? rub(perHour) : hours > 0 ? rub(vm / hours) : '—', 100)}<td>${price}</td></tr>`;
+  const rows = result.parts.map((p) => row(`${esc(p.label || p.sheet)}${p.oneOff ? ' <small>(разовый заказ)</small>' : ''}`, p.vmYear, p.hoursYear, esc(p.priceSource), p.vmPerHour));
   const t = result.totals;
-  if (result.parts.length > 1) rows.push(row('<strong>Итого</strong>', t.vmYear, t.hoursYear, ''));
+  if (result.parts.length > 1) rows.push(row('<strong>Итого</strong>', t.vmYear, t.hoursYear, '', t.vmPerHour));
   lines.push(`<table class="pf-ckeditor-table" style="width:100%"><tbody>${header}${rows.join('')}</tbody></table>`);
   return lines.join('\n');
 }

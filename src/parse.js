@@ -48,7 +48,7 @@ function cellByRef(wb, ref) {
 // Актуальные шаблоны: называем их прямо, когда файл сделан по старому.
 export const LATEST_TEMPLATES = {
   'ПМО': 'шаблон калькуляции ПМО версии 3.3',
-  'ПЛД': 'шаблон калькуляции ПЛД от 08.12.2026 (файл «FS_CLC_Injection_ver. 08122026»)',
+  'ПЛД': 'шаблон калькуляции ПЛД версии 3.0 от 10.12.2026 (файл «FS_CLC Injection ver 3.0»)',
 };
 
 /** Что лежит в ячейке, по-человечески: «пустая», «равна 0», «содержит текст …». */
@@ -104,6 +104,15 @@ function sheetNames(wb) {
     const sheet = wb.SheetNames[n.Sheet];
     (out[sheet] ||= {})[n.Name] = n.Ref;
   }
+  // Имя могли создать на уровне книги, хотя оно указывает на ячейку листа (в диспетчере имён область «Книга»).
+  // Берём его для того листа, на который оно ссылается, если на этом листе своё имя не задано.
+  for (const n of (wb.Workbook && wb.Workbook.Names) || []) {
+    if (n.Sheet !== undefined && n.Sheet !== null) continue;
+    const m = String(n.Ref || '').match(/^=?(?:'((?:[^']|'')+)'|([^'!]+))!/);
+    const sheet = m && (m[1] ? m[1].replace(/''/g, "'") : m[2]);
+    if (!sheet || !wb.SheetNames.includes(sheet)) continue;
+    (out[sheet] ||= {})[n.Name] ??= n.Ref;
+  }
   return out;
 }
 
@@ -154,6 +163,55 @@ function finishMsgs(result) {
   return result;
 }
 
+// Одна ли это деталь (правило Владимира 14.12.2026): у одноимённых позиций сверяем вес и материал с листов деталей.
+// Вес и материал совпали — одна деталь на разные объёмы; отличаются — разные детали с одинаковым названием.
+function partTrait(wb, sheetName) {
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return null;
+  const norm = (v) => String(v ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const beside = (re) => {
+    for (const a in ws) {
+      if (a[0] === '!' || !re.test(norm(ws[a].v))) continue;
+      const { r, c } = XLSX.utils.decode_cell(a);
+      // значение — в первой заполненной ячейке правее подписи, не дальше колонки значения этого блока
+      for (let i = c + 1; i <= c + 16; i++) {
+        const x = ws[XLSX.utils.encode_cell({ r, c: i })];
+        if (x && x.v !== '' && x.v !== undefined) return x.v;
+      }
+      return '';
+    }
+    return undefined;
+  };
+  const weight = Number(beside(/^вес одной детали/));
+  const material = beside(/^описание материала/);
+  const length = Number(beside(/^длин+а детали/)) || '';
+  if (!(weight > 0) || material === undefined) return null;
+  return `${weight}|${norm(material)}|${length}`;
+}
+
+// Варианты объёма одной детали (правила Владимира 14.12.2026): совпадают название, артикул, вес, материал и длина,
+// а объём разный. В расчёт идёт вариант с минимальным объёмом, остальные не считаются.
+// Разные артикулы, вес, материал или длина — это разные детали.
+function takeMinVariants(wb, result) {
+  // артикул без объёма в скобках: «Гайка 50-3(1000)» и «Гайка 50-3(4000)» — один артикул
+  const article = (p) => String(p.partNumber ?? '').replace(/\s*\(\s*\d[\d\s]*(шт\.?)?\s*\)\s*$/i, '').trim().toLowerCase();
+  const groups = new Map();
+  for (const p of result.parts) {
+    if (!p.descrip) continue;
+    const k = [p.descrip.toLowerCase(), article(p), partTrait(wb, p.sheet) ?? ''].join('\u0000');
+    (groups.get(k) || groups.set(k, []).get(k)).push(p);
+  }
+  const drop = new Set();
+  for (const group of groups.values()) {
+    if (group.length < 2 || new Set(group.map((g) => g.qtyYear)).size < 2) continue;
+    const min = group.reduce((a, p) => (p.qtyYear < a.qtyYear ? p : a));
+    group.filter((p) => p !== min).forEach((p) => drop.add(p));
+    result.warnings.push({ code: 'variants-min',
+      msg: `Деталь «${min.descrip}» посчитана на несколько объёмов (${group.map((g) => g.qtyYear).sort((a, b) => a - b).join(', ')} шт в год). В ВМ и часы взят минимальный: ${min.qtyYear} шт (лист «${min.sheet}»).` });
+  }
+  if (drop.size) result.parts = result.parts.filter((p) => !drop.has(p));
+}
+
 export function parseCalc(input) {
   return finishMsgs(parseCalcRaw(input));
 }
@@ -174,6 +232,15 @@ function parseCalcRaw(input) {
   }
   result.templateVersion = templateVersionOf(wb);
   const names = sheetNames(wb);
+  const unreadable = wb.SheetNames.filter((s) => !wb.Sheets[s]);
+  if (unreadable.length) {
+    result.status = 'error';
+    result.errors.push({ code: 'unreadable-sheet', group: 'Файл целиком', text: `не удалось прочитать лист «${unreadable.join('», «')}» (файл повреждён или собран программой, а не сохранён в Excel). Откройте файл в Excel, сохраните и прикрепите заново.` });
+    return result;
+  }
+  // С версии 3.3 (решение Владимира 11.12.2026) читаем только сводный лист Overview, без именованных ячеек.
+  const ovTable = findTurningOverview(wb);
+  if (ovTable) return parseTurningOverview(wb, result, ovTable);
   const partSheets = wb.SheetNames.filter((s) => !SERVICE_SHEETS.has(s.trim().toLowerCase()));
   if (!partSheets.length) {
     result.status = 'error';
@@ -285,21 +352,7 @@ function parseCalcRaw(input) {
     result.parts.push(part);
   }
 
-  // Варианты объёма: одинаковое описание на нескольких листах при разных объёмах.
-  const byDescr = new Map();
-  for (const p of result.parts) {
-    if (!p.descrip) continue;
-    const k = p.descrip.toLowerCase();
-    (byDescr.get(k) || byDescr.set(k, []).get(k)).push(p);
-  }
-  for (const group of byDescr.values()) {
-    if (group.length > 1 && new Set(group.map((g) => g.qtyYear)).size > 1) {
-      result.errors.push({
-        code: 'variants', group: `Деталь «${group[0].descrip}»`,
-        text: `посчитана на нескольких листах с разным объёмом (${group.map((g) => `«${g.sheet}»: ${g.qtyYear} шт в год`).join(', ')}). Одна деталь — один расчёт: оставьте в файле один лист, другой вариант прикрепите отдельным файлом.`,
-      });
-    }
-  }
+  takeMinVariants(wb, result);
 
   result.format = [...formats].join('+') || 'unknown';
   if (formats.has('3.0-legacy')) result.warnings.unshift({ code: 'old-template',
@@ -316,6 +369,136 @@ function parseCalcRaw(input) {
   return result;
 }
 
+
+
+// ---------- ПМО: чтение с листа Overview (без именованных ячеек) ----------
+// Таблица: строка заголовков с «Артикул» (обычно 6), под ней подзаголовки «год / месяц», позиции идут до строки «Итог».
+// Одна строка = один лист детали (название листа = артикул). Колонки ищем по подписям.
+const normLabel = (v) => String(v ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+function findTurningOverview(wb) {
+  const ov = wb.Sheets.Overview;
+  if (!ov || !ov['!ref']) return null;
+  const range = XLSX.utils.decode_range(ov['!ref']);
+  for (let r = range.s.r; r <= Math.min(range.e.r, 20); r++) {
+    const cols = {};
+    for (let c = range.s.c; c <= Math.min(range.e.c, 120); c++) {
+      const t = normLabel(ov[XLSX.utils.encode_cell({ r, c })]?.v);
+      if (!t) continue;
+      if (t === 'артикул') cols.art ??= c;
+      else if (/^описание/.test(t)) cols.descr ??= c;
+      else if (/^цена/.test(t)) cols.price ??= c;
+      else if (/^потребность/.test(t)) cols.qty ??= c;
+      else if (/^валовая маржа/.test(t)) cols.vm ??= c;
+      else if (/^загрузка наладчика/.test(t)) cols.setup ??= c;
+    }
+    if (cols.art === undefined || cols.vm === undefined || cols.qty === undefined || cols.setup === undefined) continue;
+    let yearCol = null;
+    for (let rr = r + 1; rr <= r + 3 && yearCol === null; rr++) {
+      for (let c = cols.setup; c <= cols.setup + 8; c++) {
+        if (normLabel(ov[XLSX.utils.encode_cell({ r: rr, c })]?.v) === 'год') { yearCol = c; break; }
+      }
+    }
+    if (yearCol === null) continue;
+    cols.hours = yearCol;
+    for (let rr = r + 1; rr <= r + 3 && cols.hoursMonth === undefined; rr++) {
+      for (let c = yearCol + 1; c <= cols.setup + 12; c++) {
+        if (normLabel(ov[XLSX.utils.encode_cell({ r: rr, c })]?.v).startsWith('месяц')) { cols.hoursMonth = c; break; }
+      }
+    }
+    return { headerRow: r + 1, cols };
+  }
+  return null;
+}
+
+function parseTurningOverview(wb, result, table) {
+  const ov = wb.Sheets.Overview;
+  const L = LATEST_TEMPLATES['ПМО'];
+  const { headerRow, cols } = table;
+  const col = (c) => XLSX.utils.encode_col(c);
+  const val = (c, r) => ov[`${col(c)}${r}`]?.v;
+  const cell = (c, r) => ov[`${col(c)}${r}`];
+  const empty = (v) => v === undefined || v === null || v === '' || v === 0 || v === '0';
+  result.format = 'overview';
+  result.flow = 'ПМО';
+  result.layout = 'overview';
+  const range = XLSX.utils.decode_range(ov['!ref']);
+  const rows = [];
+  let started = false;
+  for (let r = headerRow + 1; r <= range.e.r + 1; r++) {
+    const rowText = [0, 1, 2, 3].map((c) => String(val(c, r) ?? '')).join(' ');
+    if (/итог/i.test(rowText)) break;
+    const isPos = typeof val(1, r) === 'number' || /^\d+$/.test(String(val(1, r) ?? '')); // «Nr.» в столбце B
+    if (!isPos) { if (started) break; continue; }
+    started = true;
+    rows.push(r);
+  }
+  const sheets = wb.SheetNames.filter((s) => !SERVICE_SHEETS.has(s.trim().toLowerCase()));
+  const sheetOf = (name) => wb.SheetNames.find((n) => n.trim().toLowerCase() === String(name).trim().toLowerCase() && !SERVICE_SHEETS.has(n.trim().toLowerCase()));
+  const positions = [];
+  for (const r of rows) {
+    const art = val(cols.art, r);
+    if (!empty(art)) positions.push({ r, art: String(art).trim() });
+  }
+
+  const hasData = (r) => ![cols.qty, cols.vm, cols.hours].every((c) => empty(val(c, r)));
+  if (!positions.some((p) => hasData(p.r))) {
+    const miss = [`артикул (столбец ${col(cols.art)})`, `потребность в год (${col(cols.qty)})`, `валовая маржа в год (${col(cols.vm)})`, `загрузка наладчика в год (${col(cols.hours)})`];
+    result.status = 'error';
+    result.errors.push({ code: 'overview-empty', group: 'Лист «Overview»', text: `не заполнен Overview: в таблице нет ни одной позиции с данными. Нужны: ${miss.join('; ')}. Заполните лист детали и сохраните файл в Excel, чтобы формулы пересчитались.` });
+    return result;
+  }
+
+  // Сверка Overview и листов деталей: число и состав должны совпадать
+  const bySheet = new Set(positions.map((p) => sheetOf(p.art)).filter(Boolean));
+  const notInSheets = positions.filter((p) => !sheetOf(p.art));
+  const notInOverview = sheets.filter((s) => !bySheet.has(s));
+  if (positions.length !== sheets.length || notInSheets.length || notInOverview.length) {
+    let t = `Overview и листы деталей не совпадают: в Overview ${positions.length} поз., а листов с расчётом деталей в файле ${sheets.length}.`;
+    if (notInSheets.length) t += ` В Overview есть, а листа с таким названием нет: ${notInSheets.map((p) => `«${p.art}» (ячейка ${col(cols.art)}${p.r})`).join(', ')}.`;
+    if (notInOverview.length) t += ` Лист есть, а в Overview не указан: ${notInOverview.map((s) => `«${s}»`).join(', ')}. Впишите название листа в столбец «Артикул» (${col(cols.art)}) или удалите лишний лист.`;
+    result.errors.push({ code: 'count-mismatch', group: 'Файл целиком', text: t });
+  }
+
+  const seen = new Map();
+  for (const p of positions) {
+    const r = p.r;
+    const sheet = sheetOf(p.art);
+    const label = String(val(cols.descr, r) ?? '').trim();
+    const title = [label, p.art].filter(Boolean).join(' ');
+    const group = `Позиция ${val(1, r)} — ${title || p.art} (строка ${r} на листе «Overview»)`;
+    let bad = false;
+    const err = (text, code = 'invalid') => { result.errors.push({ code, sheet: sheet || 'Overview', group, text }); bad = true; };
+    const need = (c, what, hint) => {
+      const v = num(val(c, r));
+      if (v === null || v <= 0) { err(`${what}: лист «Overview», ячейка ${col(c)}${r} ${describeCell(cell(c, r))}.${hint ? ' ' + hint : ''}`); return null; }
+      return v;
+    };
+    if (seen.has(p.art.toLowerCase())) err(`артикул «${p.art}» уже есть в Overview (строка ${seen.get(p.art.toLowerCase())}). Одна деталь — один лист и одна строка.`, 'duplicate');
+    seen.set(p.art.toLowerCase(), r);
+    const qy = need(cols.qty, 'не указана потребность в год');
+    const gm = need(cols.vm, 'не посчитана валовая маржа в год', 'Проверьте, что на листе детали заполнены цены и время цикла, затем сохраните файл в Excel, чтобы формулы пересчитались.');
+    const hy = need(cols.hours, 'не посчитана загрузка наладчика в год', 'Проверьте время наладки и объёмы.');
+    const hm = cols.hoursMonth !== undefined ? need(cols.hoursMonth, 'не посчитана загрузка наладчика в месяц', 'Проверьте время наладки и объёмы.') : null;
+    if (hm !== null && hy !== null && hm > hy) err(`загрузка наладчика в месяц (ячейка ${col(cols.hoursMonth)}${r}: ${hm}) больше, чем в год (${col(cols.hours)}${r}: ${hy}). Проверьте объёмы.`);
+    if (bad) continue;
+    result.parts.push({
+      sheet: sheet || p.art, label: title || p.art, descrip: label, partNumber: p.art,
+      qtyYear: qy, priceSource: 'цена из калькуляции', vmYear: gm, hoursYear: hy, hoursKind: 'часы наладчика',
+      price: cols.price !== undefined ? num(val(cols.price, r)) : null,
+      vmPerHour: gm / hy, oneOff: false, overviewRow: r, descripAddr: cols.descr !== undefined ? `${col(cols.descr)}${r}` : null,
+    });
+  }
+
+  takeMinVariants(wb, result);
+  if (!result.parts.length && !result.errors.length) result.errors.push({ code: 'no-parts', group: 'Файл целиком', text: 'на листе «Overview» нет ни одной заполненной детали.' });
+  if (result.errors.length) result.status = 'error';
+  else {
+    const vmYear = result.parts.reduce((a, p) => a + p.vmYear, 0), hoursYear = result.parts.reduce((a, p) => a + p.hoursYear, 0);
+    result.totals = { parts: result.parts.length, vmYear, hoursYear, vmPerHour: hoursYear > 0 ? vmYear / hoursYear : null };
+  }
+  return result;
+}
 
 // ---------- ПЛД (литьё под давлением), «упрощённый» шаблон ----------
 // Источник: лист Overview, таблица позиций (одна строка = одна позиция = один лист Calc_N).
@@ -373,7 +556,7 @@ function findInjectionTable(ov) {
       else if (/^описание/.test(t)) cols.descr ??= L;
       else if (/объ[её]м/.test(t)) cols.vol ??= L;
       else if (/^маш.*ч.*год/.test(t)) cols.mh ??= L;
-      else if (/^вм литья/.test(t)) cols.throughput ??= L;
+      else if (/^вм литья/.test(t) || /^вм,\s*₽\/ч/.test(t)) cols.throughput ??= L;
       else if (/валовая маржа/.test(t)) cols.vm ??= L;
       else if (/^маржа,.*шт/.test(t)) cols.marginPc ??= L;
     }
@@ -400,10 +583,12 @@ function parseInjection(wb, result) {
   const bom = bomInfo(wb);
   // Редакции шаблона ПЛД: 08.12.2026 — в BOM есть «Make / Buy», в Overview только Make-изделия;
   // 17.11.2026 — в Overview есть «Валовая маржа, ₽/год»; ранняя — ни того, ни другого.
-  result.layout = bom.makeBuy ? 'injection-08122026' : cols.vm ? 'injection-17112026' : 'injection-early';
-  result.templateLabel = { 'injection-08122026': 'шаблон ПЛД от 08.12.2026', 'injection-17112026': 'шаблон ПЛД от 17.11.2026', 'injection-early': 'старый шаблон ПЛД' }[result.layout];
-  if (result.layout !== 'injection-08122026') result.warnings.push({ code: 'old-template',
-    msg: `Файл сделан по старому шаблону ПЛД (${result.layout === 'injection-17112026' ? 'от 17.11.2026' : 'ранняя редакция'}). Нужен ${LATEST_TEMPLATES['ПЛД']}. Старый шаблон пока принимается, но новые расчёты делайте в актуальном.` });
+  const k1 = String((ov.K1 && ov.K1.v) || '');
+  result.templateVersion = (k1.match(/верси[яи]\s*([\d.]+)/i) || [])[1] || null; // версия записана в Overview!K1 (с ПЛД 3.0)
+  result.layout = bom.makeBuy && parseFloat(result.templateVersion) >= 3 ? 'injection-3.0' : bom.makeBuy ? 'injection-08122026' : cols.vm ? 'injection-17112026' : 'injection-early';
+  result.templateLabel = { 'injection-3.0': `шаблон ПЛД ${result.templateVersion}`, 'injection-08122026': 'шаблон ПЛД от 08.12.2026', 'injection-17112026': 'шаблон ПЛД от 17.11.2026', 'injection-early': 'старый шаблон ПЛД' }[result.layout];
+  if (result.layout !== 'injection-3.0') result.warnings.push({ code: 'old-template',
+    msg: `Файл сделан по старому шаблону ПЛД (${result.layout === 'injection-08122026' ? 'от 08.12.2026' : result.layout === 'injection-17112026' ? 'от 17.11.2026' : 'ранняя редакция'}). Нужен ${LATEST_TEMPLATES['ПЛД']}. Старый шаблон пока принимается, но новые расчёты делайте в актуальном.` });
   // В шаблоне 08.12.2026 изделие Make попадает в Overview, только когда его строка в BOM прошла проверку.
   // Строки с ошибкой молча выпадают из сводки, поэтому называем их явно.
   for (const b of bom.bad) {
@@ -412,6 +597,7 @@ function parseInjection(wb, result) {
   }
   const zeroish = (v) => v === undefined || v === '' || v === 0 || v === '0';
   const seen = new Map();
+  const posIdx = []; // номера позиций, которые есть в Overview
   for (let i = 1; i <= 10; i++) {
     const r = headerRow + i;
     if (/итого/i.test([val(`B${r}`), val(`C${r}`)].map((v) => String(v ?? '')).join(' '))) break; // кончилась таблица
@@ -422,6 +608,7 @@ function parseInjection(wb, result) {
     const rawVm = cols.vm ? val(`${cols.vm}${r}`) : undefined, rawMpc = cols.marginPc ? val(`${cols.marginPc}${r}`) : undefined;
     const empty = [rawId, descr, vol, cols.vm ? rawVm : rawMpc].every(zeroish);
     if (empty) continue;
+    posIdx.push(i);
     const id = zeroish(rawId) ? '' : String(rawId).trim();
     const title = [zeroish(descr) ? '' : String(descr).trim(), id].filter(Boolean).join(' ');
     const sheet = wb.SheetNames.find((n) => new RegExp(`^Calc_${i}(\\D|$)`).test(n)) || `Calc_${i}`;
@@ -435,42 +622,46 @@ function parseInjection(wb, result) {
     if (!id) { const s = src(cols.id); err(`не указан номер детали. Впишите его: ${where(s.sheet, s.addr)} (сейчас ${describeCell(s.cell)}).`); }
     if (qy === null || qy <= 0) { const s = src(cols.vol); err(`не указан годовой объём. Впишите его: ${where(s.sheet, s.addr)} (сейчас ${describeCell(s.cell)}).`); }
     if (vm === null || vm <= 0) {
-      const mref = nm[`Margin_${i}`] && cellByRef(wb, nm[`Margin_${i}`]);
-      const s = mref && !mref.broken ? { sheet: mref.sheet, addr: mref.addr, cell: wb.Sheets[mref.sheet][mref.addr] } : src(cols.vm || cols.marginPc);
-      err(`не посчитана маржа: ${where(s.sheet, s.addr)} ${describeCell(s.cell)}. Заполните лист «${s.sheet}» (цена, материал, цикл), затем сохраните файл в Excel, чтобы формулы пересчитались.`);
+      const s = src(cols.vm || cols.marginPc);
+      err(`не посчитана валовая маржа в год: ${where(s.sheet, s.addr)} ${describeCell(s.cell)}. Заполните лист «${sheet}» (цена, материал, цикл), затем сохраните файл в Excel, чтобы формулы пересчитались.`);
     }
     if (mh === null || mh <= 0) { const s = src(cols.mh); err(`не посчитаны машино-часы в год: ${where(s.sheet, s.addr)} ${describeCell(s.cell)}. Заполните для этой детали строку на листе «${s.sheet}» (машина, цикл, гнёзда).`); }
     if (id) {
       if (seen.has(id.toLowerCase())) err(`номер детали «${id}» уже встречается выше. Одна деталь — один расчёт: оставьте одну строку.`, 'duplicate');
       seen.set(id.toLowerCase(), true);
     }
-    // контроль по листу детали: Margin_N × объём ≈ ВМ в Overview
-    const ref = nm[`Margin_${i}`];
-    if (!bad && ref) {
-      const c = cellByRef(wb, ref);
-      const perPiece = c.broken ? null : num(c.value);
-      if (perPiece === null) err(`служебная ячейка маржи (имя Margin_${i}) сломана или не число. Возьмите чистый ${LATEST_TEMPLATES['ПЛД']}.`, 'broken-name');
-      else if (Math.abs(perPiece * qy - vm) > Math.max(1, vm * 0.01)) err(`маржа на листе «${sheet}» (${Math.round(perPiece * qy).toLocaleString('ru-RU')} ₽ в год) не совпадает с «Overview» (${Math.round(vm).toLocaleString('ru-RU')} ₽ в год). Сохраните файл в Excel, чтобы формулы пересчитались.`, 'mismatch');
-    } else if (!bad && !ref) {
-      err(`нет служебной ячейки маржи (имя Margin_${i}). Возьмите чистый ${LATEST_TEMPLATES['ПЛД']}.`, 'missing-names');
-    }
     if (bad) continue;
-    // Шаблон 08.12: для воронки ВМ считаем только по литью (решение Владимира 10.12): «ВМ литья, ₽/маш.-ч» × машино-часы.
-    // Маржа Overview (с покупными компонентами) остаётся только для контроля выше.
-    let vmFunnel = vm, vmKind = 'вся маржа';
-    if (result.layout === 'injection-08122026' && cols.throughput) {
-      const th = num(val(`${cols.throughput}${r}`));
-      if (th === null || th <= 0) { const s = src(cols.throughput); err(`не посчитан «ВМ литья, ₽/маш.-ч»: ${where(s.sheet, s.addr)} ${describeCell(s.cell)}. Заполните лист «${s.sheet}» и сохраните файл в Excel.`); continue; }
-      vmFunnel = th * mh; vmKind = 'только литьё';
-    }
+    // ВМ в год и часы — строго из строки Overview (колонки «Валовая маржа, ₽/год» и «Маш-ч/год»).
+    // «ВМ в час» — только по литью (ответ Владимира 11.12): столбец «ВМ, ₽/ч» (ВМ литья на машино-час).
+    const vmFunnel = vm, vmKind = 'Overview';
+    const th = cols.throughput ? num(val(`${cols.throughput}${r}`)) : null;
+    const vmHourCasting = th !== null && th > 0 ? th : null;
     result.parts.push({
       sheet, label: title || id, descrip: String(descr ?? '').trim() || id, partNumber: id,
       qtyYear: qy, priceSource: 'цена из калькуляции', vmYear: vmFunnel, hoursYear: mh, hoursKind: 'машино-часы',
-      vmPerHour: vmFunnel / mh, vmKind, vmTotalYear: vm, oneOff: false,
+      vmPerHour: vmHourCasting ?? vmFunnel / mh, vmPerHourKind: vmHourCasting !== null ? 'только литьё' : 'вся маржа / часы', vmKind, vmTotalYear: vm, oneOff: false,
     });
   }
   if (!result.parts.length && !result.errors.length) {
     result.errors.push({ code: 'no-parts', group: 'Файл целиком', text: 'на листе «Overview» нет ни одной заполненной детали (номер, годовой объём, маржа).' });
+  }
+  // Сверка Overview и листов Calc_N: число позиций должно совпадать с числом заполненных листов.
+  const filledCalc = [];
+  for (const n of wb.SheetNames) {
+    const m = n.match(/^Calc_(\d+)/);
+    if (!m) continue;
+    const w = wb.Sheets[n];
+    let filled = ['J21', 'J22'].some((a) => w[a] && typeof w[a].v === 'number' && w[a].v !== 0);
+    if (!filled) for (const k in w) { if (k[0] === '!' || k === 'C3') continue; const x = w[k]; if (x.t === 'n' && x.v !== 0 && !x.f) { filled = true; break; } }
+    if (filled) filledCalc.push({ i: typeof w.C3?.v === 'number' ? w.C3.v : Number(m[1]), name: n }); // номер позиции записан в C3; лист могли переименовать
+  }
+  const noOv = filledCalc.filter((c) => !posIdx.includes(c.i));
+  const noCalc = posIdx.filter((i) => !filledCalc.some((c) => c.i === i));
+  if (posIdx.length !== filledCalc.length || noOv.length || noCalc.length) {
+    let t = `Overview и листы расчёта не совпадают: в Overview ${posIdx.length} поз., а заполненных листов расчёта ${filledCalc.length}.`;
+    if (noOv.length) t += ` Лист заполнен, а в Overview позиции нет: ${noOv.map((c) => `«${c.name}»`).join(', ')}. Проверьте BOM: изделие должно быть помечено Make, а «Проверка BOM» должна показывать «Готово».`;
+    if (noCalc.length) t += ` В Overview позиция есть, а лист расчёта пустой: ${noCalc.map((i) => `«Calc_${i}»`).join(', ')}.`;
+    result.errors.push({ code: 'count-mismatch', group: 'Файл целиком', text: t });
   }
   if (result.errors.length) result.status = 'error';
   else result.totals = {
@@ -478,5 +669,9 @@ function parseInjection(wb, result) {
     vmYear: result.parts.reduce((s, p) => s + p.vmYear, 0),
     hoursYear: result.parts.reduce((s, p) => s + p.hoursYear, 0),
   };
+  if (result.totals) {
+    const h = result.totals.hoursYear;
+    result.totals.vmPerHour = h > 0 ? result.parts.reduce((s, p) => s + p.vmPerHour * p.hoursYear, 0) / h : null; // средневзвешенная ВМ литья в час (как H итоговой строки Overview)
+  }
   return result;
 }

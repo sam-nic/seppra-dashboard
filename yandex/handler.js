@@ -20,7 +20,7 @@ const reply = (statusCode, obj) => ({
 });
 
 export async function handler(event) {
-  const env = { ...DEFAULTS, CHECK_KEY: process.env.CHECK_KEY || '' };
+  const env = { ...DEFAULTS, CHECK_KEY: process.env.CHECK_KEY || '', PLANFIX_TOKEN: process.env.PLANFIX_TOKEN || '' };
   for (const k of Object.keys(DEFAULTS)) if (process.env[k]) env[k] = process.env[k];
 
   // Режим «тело»: вызов с ?integration=raw отдаёт функции только тело запроса (без заголовков),
