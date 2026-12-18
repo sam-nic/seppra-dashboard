@@ -9,6 +9,7 @@ const planfix = {
   parent: async () => ({ id: 4, dateTime: { date: '01-12-2026' } }),
   defaults: async () => ({ vmTarget: '12000' }),
   upload: async () => 99,
+  file: async (id) => ({ name: `FS_CLC_${id}.xlsx`, bytes: id === 12 ? Buffer.from('не excel') : fs.readFileSync(process.argv[2]) }),
   setFields: async (id, f) => writes.push([id, f]),
 };
 const answers = [{ access_token: 't' }, { id: 'user:36', name: 'Тест' }];
@@ -20,6 +21,7 @@ assert.equal((await run({ action: 'context', task: 5, session: session + 'x' }, 
 const ctx = await run({ action: 'context', task: 5, session }, deps);
 assert.deepEqual(ctx.request, { code: 'ПМО_26065', number: '4', date: '2026-12-01' });
 const file = fs.readFileSync(process.argv[2]).toString('base64');
+assert.equal(ctx.file.name, 'FS_CLC_11.xlsx'); // свежий битый файл пропущен
 assert.equal((await run({ action: 'save', task: 5, session, file, name: 'x.xlsx' }, deps)).error, 'file');
 assert.equal((await run({ action: 'save', task: 5, session, file: deps.template.toString('base64'), name: 'FS_CLC_a.xlsx' }, deps)).error, 'check');
 assert.equal(writes.length, 0);

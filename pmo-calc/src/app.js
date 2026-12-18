@@ -1,5 +1,6 @@
 import { GROUPS, LISTS, toBuildInput, validate } from './fields.js';
 import { buildCalc, MAX_PARTS } from './workbook.js';
+import { readParts, readStamp } from './read.js';
 import { parseCalc } from '../../calc-checker/src/parse.js';
 
 const $ = (s) => document.querySelector(s);
@@ -13,7 +14,7 @@ const b64 = { enc: (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 327
 
 const task = new URLSearchParams(location.search).get('task') || sessionStorage.getItem('pmoTask');
 const SESSION = 'pmoSession', draftKey = () => `pmoDraft:${task}`;
-let ctx, template, data, built = null, buildNo = 0, active = 0, ratesOpen = false, notice = '', dragging = false;
+let ctx, template, data = null, built = null, buildNo = 0, active = 0, ratesOpen = false, notice = '', dragging = false;
 const summaries = new Map(); // деталь → цифры расчёта (пока значения детали не менялись)
 
 async function api(action, body = {}) {
@@ -54,8 +55,9 @@ const newPart = () => {
   for (const f of fieldsAll) p[f.id] = f.def ? String(ctx.defaults[f.def] ?? '') : '';
   return p;
 };
-// Шапка запроса берётся из задачи и не редактируется.
-const requestInfo = () => ({ calcDate: new Date().toISOString().slice(0, 10), author: ctx.user.name, requestCode: ctx.request.code || '', requestNumber: ctx.request.number || '', requestDate: ctx.request.date || '' });
+// Шапка запроса берётся из задачи и не редактируется. Автор и дата — кто и когда менял расчёт последним.
+const today = () => new Date().toLocaleDateString('sv'); // ГГГГ-ММ-ДД по местному времени
+const requestInfo = (stamp = {}) => ({ calcDate: stamp.calcDate || today(), author: stamp.author || ctx.user.name, requestCode: ctx.request.code || '', requestNumber: ctx.request.number || '', requestDate: ctx.request.date || '' });
 const newData = () => ({ common: requestInfo(), parts: [newPart()] });
 const ruDate = (iso) => (iso ? iso.split('-').reverse().join('.') : '');
 
@@ -124,33 +126,78 @@ function partForm(p, i) {
     el('div', {}, boxes['Материал'], boxes.tools)));
 }
 
-function render() {
-  const scroll = $('#parts')?.scrollLeft || 0;
+function meta() {
   const c = data.common;
   const request = [c.requestCode, c.requestNumber && `№ ${c.requestNumber}`, c.requestDate && `от ${ruDate(c.requestDate)}`].filter(Boolean).join(' ');
+  return [request && `Запрос ${request}`, `Автор: ${c.author}`, `Дата последнего изменения: ${ruDate(c.calcDate)}`].filter(Boolean).join('  ·  ');
+}
+
+/** Любая правка деталей (не просто открытие формы) обновляет автора, дату и время черновика. */
+let lastParts = null;
+function stamp() {
+  const now = JSON.stringify(data.parts.map(({ confirmed, ...p }) => p));
+  if (lastParts !== null && now !== lastParts) {
+    Object.assign(data.common, { calcDate: today(), author: ctx.user.name });
+    data.savedAt = Date.now();
+    $('#meta').textContent = meta();
+  }
+  data.savedAt ??= Date.now();
+  lastParts = now;
+}
+
+function render() {
+  const scroll = $('#parts')?.scrollLeft || 0;
   $('#app').replaceChildren(
     el('header', {},
       el('div', {},
         el('h1', { textContent: ctx.taskName }),
-        el('p', { textContent: [request && `Запрос ${request}`, `Подготовил: ${c.author}`, `Калькуляция от ${ruDate(c.calcDate)}`].filter(Boolean).join('  ·  ') })),
+        el('p', { id: 'meta', textContent: meta() })),
       el('div', { id: 'totals' })),
-    el('nav', { id: 'parts' }),
+    el('div', { id: 'strip' },
+      el('button', { id: 'prev', className: 'arrow', title: 'Предыдущие детали', innerHTML: ICONS.left, onclick: () => step(-1) }),
+      el('nav', { id: 'parts', onscroll: arrows }),
+      el('button', { id: 'next', className: 'arrow', title: 'Следующие детали', innerHTML: ICONS.right, onclick: () => step(1) }),
+      el('button', { id: 'add', textContent: '+ Добавить деталь', onclick: () => addPart(newPart()) })),
     partForm(data.parts[active], active),
   );
   $('#foot').hidden = false;
   changed();
-  const nav = $('#parts');
-  nav.scrollLeft = scroll;
-  const card = nav.children[active];
-  if (card?.getBoundingClientRect) {
-    const r = nav.getBoundingClientRect(), c = card.getBoundingClientRect(), right = r.right - 160;
-    if (c.left < r.left) nav.scrollLeft -= r.left - c.left;
-    else if (c.right > right) nav.scrollLeft += c.right - right;
-  }
+  layout(scroll);
 }
 
+/** Ширина карточки подбирается так, чтобы в ряду помещалось целое число деталей. */
+const GAP = 10, MIN_CARD = 230;
+let perView = 1, cardStep = MIN_CARD + GAP;
+function layout(scroll) {
+  const nav = $('#parts'), strip = $('#strip');
+  if (!nav || !strip) return;
+  const free = strip.clientWidth - $('#add').offsetWidth - GAP; // место под карточки без стрелок
+  const over = data.parts.length > Math.max(1, Math.floor((free + GAP) / (MIN_CARD + GAP)));
+  strip.classList.toggle('over', over);
+  const width = over ? free - 2 * ($('#prev').offsetWidth + GAP) : free;
+  perView = Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)));
+  const card = Math.floor((width - GAP * (perView - 1)) / perView);
+  cardStep = card + GAP;
+  nav.style.setProperty('--card', `${card}px`);
+  nav.style.width = over ? `${perView * cardStep - GAP}px` : '';
+  // открытая деталь всегда на виду
+  let first = Math.round((scroll ?? nav.scrollLeft) / cardStep);
+  first = Math.min(Math.max(first, active - perView + 1), active);
+  nav.scrollLeft = first * cardStep;
+  arrows();
+}
+const step = (dir) => $('#parts').scrollBy({ left: dir * cardStep, behavior: 'smooth' });
+function arrows() {
+  const nav = $('#parts');
+  $('#prev').disabled = nav.scrollLeft < 2;
+  $('#next').disabled = nav.scrollLeft > nav.scrollWidth - nav.clientWidth - 2;
+}
+addEventListener('resize', () => { if (data) layout(); });
+
 const ICONS = {
-  drag: '<svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor">' + [2, 7, 12, 17].map((y) => `<circle cx="2" cy="${y - 1}" r="1.5"/><circle cx="8" cy="${y - 1}" r="1.5"/>`).join('') + '</svg>',
+  left: '<svg width="22" height="40" viewBox="0 0 22 40" fill="currentColor"><path d="M19 3 3 20l16 17z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>',
+  right: '<svg width="22" height="40" viewBox="0 0 22 40" fill="currentColor"><path d="M3 3l16 17L3 37z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>',
+  drag: '<svg width="22" height="10" viewBox="0 0 22 10" fill="currentColor">' + [3, 8, 13, 18].map((x) => `<circle cx="${x + 0.5}" cy="2" r="1.6"/><circle cx="${x + 0.5}" cy="8" r="1.6"/>`).join('') + '</svg>',
   copy: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
   trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
 };
@@ -168,7 +215,8 @@ function renderParts(errors) {
     const handle = icon('drag', 'Перетащить');
     handle.classList.add('handle');
     const card = el('div', { className: `part${i === active ? ' active' : ''}`, tabIndex: 0, onclick: open, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } },
-      el('div', { className: 'top' }, el('span', { className: 'no', textContent: i + 1 }), el('b', { textContent: p.article.trim() || 'без артикула' }), handle),
+      handle,
+      el('div', { className: 'top' }, el('span', { className: 'no', textContent: i + 1 }), el('b', { textContent: p.article.trim() || 'без артикула' })),
       el('div', { className: 'mut cut', textContent: [p.descr, p.material].filter((v) => v.trim()).join(' · ') || 'без описания' }),
       el('div', { className: 'mut cut', textContent: p.qtyYear ? `${p.qtyYear} шт./год · ${p.machine}` : p.machine }),
       left ? el('div', { className: 'err', textContent: `Не заполнено: ${left}` })
@@ -177,31 +225,36 @@ function renderParts(errors) {
       el('div', { className: 'actions' },
         icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
         data.parts.length > 1 ? icon('trash', 'Удалить деталь', () => removePart(i)) : null));
-    card.part = p;
+    card.item = p;
     handle.onpointerdown = (e) => startDrag(e, card);
     return card;
   });
-  $('#parts').replaceChildren(...cards, el('button', { className: 'part add', textContent: '+ Добавить деталь', disabled: full, onclick: () => addPart(newPart()) }));
+  const nav = $('#parts'), left = nav.scrollLeft;
+  nav.replaceChildren(...cards);
+  nav.scrollLeft = left;
+  $('#add').disabled = full;
 }
 
 /** Перетаскивание карточки: номера меняются на ходу, у краёв ряд прокручивается сам. */
 function startDrag(e, card) {
   if (e.button) return;
   e.preventDefault();
-  const nav = $('#parts'), add = nav.querySelector('.add');
-  const cards = () => [...nav.querySelectorAll('.part:not(.add)')];
-  let x = e.clientX, frame;
+  const nav = $('#parts');
+  const cards = () => [...nav.querySelectorAll('.part')];
+  let x = e.clientX, frame, last = 0;
   dragging = true;
   card.classList.add('drag');
+  nav.classList.add('dragging');
   const place = () => {
-    const next = cards().filter((c) => c !== card).find((c) => { const r = c.getBoundingClientRect(); return x < r.left + r.width / 2; }) || add;
+    const r = nav.getBoundingClientRect(), at = Math.min(Math.max(x, r.left + 1), r.right - 1); // за краем ряда — крайняя видимая позиция
+    const next = cards().filter((c) => c !== card).find((c) => { const b = c.getBoundingClientRect(); return at < b.left + b.width / 2; }) || null;
     if (card.nextElementSibling !== next) nav.insertBefore(card, next);
     cards().forEach((c, k) => { c.querySelector('.no').textContent = k + 1; });
   };
-  const scroll = () => {
-    const r = nav.getBoundingClientRect(), edge = 90;
-    const speed = Math.min(0, x - (r.left + edge)) + Math.max(0, x - (r.right - add.offsetWidth - edge)); // кнопка «Добавить» закрывает правый край
-    if (speed) { nav.scrollLeft += Math.max(-18, Math.min(18, speed / 4)); place(); }
+  const scroll = (now) => {
+    const r = nav.getBoundingClientRect(), edge = 40;
+    const dir = x < r.left + edge ? -1 : x > r.right - edge ? 1 : 0;
+    if (dir && now - last > 400) { last = now; nav.scrollLeft += dir * cardStep; place(); }
     frame = requestAnimationFrame(scroll);
   };
   const move = (ev) => { x = ev.clientX; place(); };
@@ -209,13 +262,13 @@ function startDrag(e, card) {
     cancelAnimationFrame(frame);
     removeEventListener('pointermove', move); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
     const current = data.parts[active];
-    data.parts = cards().map((c) => c.part);
+    data.parts = cards().map((c) => c.item);
     active = data.parts.indexOf(current);
     dragging = false;
     render();
   };
   addEventListener('pointermove', move); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
-  scroll();
+  frame = requestAnimationFrame(scroll);
 }
 
 /** Сводка справа в шапке по посчитанным деталям. */
@@ -253,6 +306,7 @@ async function summarize(part, common, overrides) {
 
 let timer;
 function changed() {
+  stamp();
   localStorage.setItem(draftKey(), JSON.stringify(data));
   built = null; notice = ''; $('#save').disabled = $('#download').disabled = true;
   const errors = validate(data);
@@ -294,6 +348,42 @@ async function recalc() {
   }
 }
 
+/** Есть ли в деталях что-то кроме значений по умолчанию. */
+const filled = (parts) => parts.length > 1 || parts.some((p) => p.ops.length || p.tools.length || fieldsAll.some((f) => !f.def && p[f.id]));
+const listed = (parts) => `деталей: ${parts.length} — ${parts.map((p) => p.article || 'без артикула').join(', ')}`;
+
+/** Черновик на этом компьютере. Испорченный не восстанавливаем. */
+function readDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey()));
+    return d?.parts?.length && d.parts.every((p) => Array.isArray(p?.ops) && Array.isArray(p.tools) && typeof p.article === 'string') && filled(d.parts) ? d : null;
+  } catch { return null; }
+}
+
+/** С чего начать, если есть черновик или файл в задаче. */
+async function choose() {
+  const draft = readDraft();
+  let fromFile = null;
+  if (ctx.file) {
+    try {
+      const bytes = b64.dec(ctx.file.content), parts = await readParts(bytes);
+      if (parts.length) fromFile = { name: ctx.file.name, parts, stamp: await readStamp(bytes) };
+    } catch (e) { console.error(e); }
+  }
+  if (!draft && !fromFile) return newData();
+  return new Promise((done) => {
+    const option = (title, note, start) => el('button', { className: 'choice', onclick: () => done(start()) },
+      el('b', { textContent: title }), el('span', { textContent: note }));
+    const when = draft?.savedAt ? `, сохранён ${new Date(draft.savedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : '';
+    $('#app').replaceChildren(el('section', { className: 'card start' },
+      el('h1', { textContent: ctx.taskName }),
+      el('p', { textContent: 'С чего начать?' }),
+      draft ? option('Восстановить черновик', `На этом компьютере${when}; ${listed(draft.parts)}`, () => ({ common: requestInfo(draft.common), parts: draft.parts, savedAt: draft.savedAt })) : null,
+      fromFile ? option('Взять данные из файла в задаче', `${fromFile.name}; ${listed(fromFile.parts)}`, () => ({ common: requestInfo(fromFile.stamp), parts: fromFile.parts })) : null,
+      option('Новый расчёт', draft ? 'Пустая форма; черновик заменится' : 'Пустая форма', newData)));
+  });
+}
+
 $('#download').onclick = () => {
   const a = el('a', { href: URL.createObjectURL(new Blob([built.bytes])), download: built.name });
   a.click(); URL.revokeObjectURL(a.href);
@@ -317,8 +407,7 @@ try {
   if (!localStorage.getItem(SESSION)) await login();
   ctx = await api('context', { task });
   template = b64.dec(ctx.template);
-  data = JSON.parse(localStorage.getItem(draftKey()) || 'null') || newData();
-  data.common = requestInfo();
+  data = await choose();
   render();
 } catch (e) {
   $('#app').textContent = `Не удалось открыть: ${e.message}`;

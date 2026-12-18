@@ -35,6 +35,13 @@ export function planfixClient(token, fetchImpl = fetch) {
       const { task } = await call(`task/${id}?fields=id,name,template,parent,dateTime,${F.docs}`);
       return { id: task.id, name: task.name, templateId: task.template?.id, parentId: task.parent?.id, docs: (value(task, F.docs) || []).map((x) => x.id ?? x) };
     },
+    async file(id) {
+      const r = await fetchImpl(`${ACCOUNT}/rest/file/${id}/download`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) fail('planfix', `Planfix: ${r.status} (file)`);
+      const bytes = Buffer.from(await r.arrayBuffer());
+      const { file } = await call(`file/${id}?fields=id,name`);
+      return { name: file.name, bytes };
+    },
     async parent(id) { const { task } = await call(`task/${id}?fields=id,name,dateTime`); return task; },
     async defaults() {
       const j = await post(`directory/${DIR.id}/entry/list`, { offset: 0, pageSize: 100, fields: `key,${DIR.value}` });
@@ -51,6 +58,18 @@ export function planfixClient(token, fetchImpl = fetch) {
 }
 
 const isoDate = (d) => { const m = String(d?.date || '').match(/^(\d\d)-(\d\d)-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+
+/** Самый свежий из документов задачи в шаблоне 3.3: из него форма может восстановить данные. */
+async function savedCalc(pf, docs) {
+  for (const id of [...docs].sort((a, b) => b - a).slice(0, 5)) {
+    try {
+      const { name, bytes } = await pf.file(id);
+      if (!/\.xlsx$/i.test(name) || bytes.length > 1.5e6) continue;
+      if (parseCalc(bytes).templateVersion === '3.3') return { name, content: bytes.toString('base64') };
+    } catch (e) { console.error(`файл ${id}: ${e.message}`); } // без файла форма всё равно открывается
+  }
+  return null;
+}
 
 async function calcTask(pf, id) {
   if (!/^\d+$/.test(String(id))) fail('task', 'не указан номер задачи');
@@ -75,7 +94,7 @@ export async function route(req, { env, planfix, template, fetchImpl = fetch }) 
     const t = await calcTask(planfix, req.task);
     const parent = t.parentId ? await planfix.parent(t.parentId) : null;
     return {
-      user: { name: user.name }, taskName: t.name, defaults: await planfix.defaults(), template: Buffer.from(template).toString('base64'),
+      user: { name: user.name }, taskName: t.name, file: await savedCalc(planfix, t.docs), defaults: await planfix.defaults(), template: Buffer.from(template).toString('base64'),
       request: { code: t.name.match(/(ПМО_\d+)/)?.[1] || '', number: parent ? String(parent.id) : '', date: isoDate(parent?.dateTime) },
     };
   }

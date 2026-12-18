@@ -9,7 +9,7 @@ fs.rmSync(here + 'dist', { recursive: true, force: true });
 await build({ ...common, entryPoints: ['src/app.js'], outfile: 'dist/web/app.js', format: 'esm', platform: 'browser', minify: true });
 // GitHub Pages отдаёт файлы из репозитория как есть, поэтому собранный скрипт лежит рядом со страницей
 fs.copyFileSync(here + 'dist/web/app.js', here + 'app.js');
-for (const f of ['index.html', 'env.js']) fs.copyFileSync(here + f, `${here}dist/web/${f}`);
+for (const f of ['index.html', 'env.js', 'favicon.svg']) fs.copyFileSync(here + f, `${here}dist/web/${f}`);
 await build({ ...common, entryPoints: ['server/yandex.js'], outfile: 'dist/function/index.js', format: 'cjs', platform: 'node', target: 'node22' });
 fs.copyFileSync(here + 'private/template.xlsx', here + 'dist/function/template.xlsx');
 fs.writeFileSync(here + 'dist/function/package.json', '{"type":"commonjs"}\n');
