@@ -304,7 +304,7 @@ function renderParts(errors) {
           : sum ? el('div', {},
             el('div', { className: 'row strong' }, tag('Цена'), val(fmt(sum.price, 2), '₽/шт.'), tag('мин.'), el('span', { textContent: fmt(sum.minPrice, 2) })),
             el('div', { className: 'row strong' }, tag('ВМ'), val(fmt(sum.vm), '₽/год')),
-            el('div', { className: 'row' }, tag('MOQ'), val(fmt(sum.moq)), el('span', { className: 'sep', textContent: '·' }), val(fmt(sum.hours, 1), 'ч/год')))
+            el('div', { className: 'row' }, tag('MOQ'), val(fmt(sum.moq), sum.manualMoq ? 'руч.' : null), el('span', { className: 'sep', textContent: '·' }), val(fmt(sum.hours, 1), 'ч/год')))
             : el('div', { className: 'mut', textContent: 'считаем…' }),
         el('div', { className: 'actions' },
           icon('copy', 'Копировать деталь', () => addPart({ ...structuredClone(p), article: '' }), full),
@@ -403,12 +403,32 @@ function mark(errors) {
     n.nextElementSibling.textContent = empty ? '' : own.map((e) => e.text.replace(/^.*?: /, '')).join('; ') || (check ? 'Значение по умолчанию — проверьте' : '');
   }
   for (const l of LISTS) { const h = $(`#hint-${l.id}`); if (h) h.textContent = errors.filter((e) => e.part === active && e.field === l.id).map((e) => e.text).join('; '); }
+  moqHint();
+}
+
+/** Расчётный MOQ под полем: подсказкой в пустом, строкой под ручным. */
+function moqHint() {
+  const n = document.querySelector(`[data-key="${active}:moq"]`);
+  if (!n) return;
+  const sum = summaries.get(data.parts[active])?.values;
+  n.placeholder = sum ? `авто: ${fmt(sum.autoMoq)}` : 'авто';
+  if (n.classList.contains('bad')) return n.nextElementSibling.classList.remove('note');
+  const odd = sum?.manualMoq && sum.box > 0 && sum.moq % sum.box !== 0;
+  n.nextElementSibling.classList.add('note');
+  n.nextElementSibling.classList.toggle('warn', !!odd);
+  n.nextElementSibling.textContent = !sum?.manualMoq ? '' : odd ? `Не кратно коробке (${fmt(sum.box)} шт.), расчётный ${fmt(sum.autoMoq)}` : `Расчётный: ${fmt(sum.autoMoq)}`;
 }
 
 async function summarize(part, common, overrides) {
   const r = await buildCalc(template, { parts: [part], common, overrides });
   const o = (c) => r.get('Overview', `${c}9`), v = (c) => r.get(part.article, c);
-  return { price: o('U'), minPrice: v('AT7'), moq: v('S37'), vm: o('AN'), hours: o('BV') };
+  // при ручном MOQ расчётный считаем отдельно, чтобы показать его под полем
+  let autoMoq = v('S37');
+  if ('S37' in part.cells) {
+    const { S37, ...cells } = part.cells;
+    autoMoq = (await buildCalc(template, { parts: [{ ...part, cells }], common, overrides })).get(part.article, 'S37');
+  }
+  return { price: o('U'), minPrice: v('AT7'), moq: v('S37'), autoMoq, manualMoq: 'S37' in part.cells, box: part.cells.T39, vm: o('AN'), hours: o('BV') };
 }
 
 let timer;
@@ -434,7 +454,7 @@ async function recalc() {
       if (no !== buildNo) return;
       summaries.set(p, { key, values });
     }
-    renderParts(errors);
+    renderParts(errors); moqHint();
     const incomplete = data.parts.findIndex((p, i) => errors.some((e) => e.part === i));
     const unchecked = data.parts.findIndex((p) => !p.confirmed.materialPrice);
     if (errors.length) return status('mut', incomplete < 0 ? errors[0].text : `Деталь ${incomplete + 1}: заполните выделенные поля`);

@@ -72,7 +72,7 @@
   input:focus { outline:2px solid var(--acc); outline-offset:-1px }
   input.empty { border-color:#eba5a5; background:#fff6f6 } input.bad { border-color:var(--err) }
   input.confirm { background:var(--warn); border-color:#e5c352 }
-  .hint { display:block; color:var(--err); font-size:11px; min-height:16px } input.confirm + .hint { color:#8a6d0b }
+  .hint { display:block; color:var(--err); font-size:11px; min-height:16px } input.confirm + .hint { color:#8a6d0b } .hint.note { color:var(--mut) } .hint.note.warn { color:#8a6d0b }
   table { width:100%; border-collapse:collapse; margin-bottom:8px } td,th { padding:3px 8px 3px 0; text-align:left; font-weight:400 } th { font-size:12px; color:var(--mut) } td.x { width:40px }
   button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer }
   button.primary { background:var(--acc); border-color:var(--acc); color:#fff } button:disabled { opacity:.45; cursor:default }
@@ -110,6 +110,6 @@
 <main id="app">Загрузка…</main>
 <footer id="foot" hidden><div class="wrap"><div id="result"></div><div class="buttons"><button id="download">Скачать xlsx</button> <button id="save" class="primary">Сохранить в задачу</button></div></div></footer>
 <script src="env.js"></script>
-<script type="module" src="app.js?v=181226.7"></script>
+<script type="module" src="app.js?v=251226.1"></script>
 </body>
 </html>

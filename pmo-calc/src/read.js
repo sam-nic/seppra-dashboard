@@ -28,7 +28,7 @@ export async function readParts(bytes) {
   return [...new Set(names)].slice(0, MAX_PARTS).map((name) => {
     const s = sheets.get(name);
     const part = { ops: [], tools: [], confirmed: { materialPrice: true } };
-    for (const g of GROUPS) for (const f of g.fields) part[f.id] = text(f, cell(s, f.cell));
+    for (const g of GROUPS) for (const f of g.fields) part[f.id] = f.manual && s?.cells.get(f.cell)?.formula ? '' : text(f, cell(s, f.cell)); // формула — не ручной ввод
     if (!part.article || part.article === 'CLC') part.article = name === 'CLC' ? '' : name;
     for (const l of LISTS) {
       part[l.id] = l.rows.map((row) => Object.fromEntries(l.fields.map((f) => [f.id, text(f, cell(s, f.cell + row) || (f.was ? cell(s, f.was + row) : ''))])))

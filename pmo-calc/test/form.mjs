@@ -29,11 +29,23 @@ for (const n of [1, 10]) {
 }
 
 // файл → форма: всё введённое возвращается без потерь, порядок деталей тот же
-const full = { ...part, priceKp: '70,5', batchKg: '100', ops: [{ name: 'Цинк', price: '2,5', overhead: '10' }] };
-const two = { ...data, parts: [{ ...full, article: 'B-2' }, { ...full, article: 'A-1', ops: [], tools: [] }] };
+const full = { ...part, moq: '15000', priceKp: '70,5', batchKg: '100', ops: [{ name: 'Цинк', price: '2,5', overhead: '10' }] };
+const two = { ...data, parts: [{ ...full, article: 'B-2' }, { ...full, article: 'A-1', moq: '', ops: [], tools: [] }] };
 const file = (await buildCalc(template, toBuildInput(two, { operatorLoad: '50' }))).bytes;
 const back = await readParts(file);
 assert.deepEqual(back, two.parts.map((p) => ({ ...p, confirmed: { materialPrice: true } })));
 assert.deepEqual(await readParts(template), []);
 assert.deepEqual(await readStamp(file), { calcDate: '2026-12-18', author: 'Тест' });
 console.log('файл → форма: данные совпали');
+
+// ручной MOQ: заменяет формулу, пересчитывает наладки; пустой — формула остаётся
+const calc = async (moq) => buildCalc(template, toBuildInput({ ...data, parts: [{ ...part, qtyYear: '90000', moq }] }, { operatorLoad: '50' }));
+const auto = await calc(''), manual = await calc('15000');
+assert.equal(manual.get(part.article, 'S37'), 15000);
+assert.equal(manual.get(part.article, 'AR38'), 6);
+assert.ok(auto.get(part.article, 'S37') !== 15000 && auto.get(part.article, 'AT6') > manual.get(part.article, 'AT6'));
+assert.equal((await readParts(auto.bytes))[0].moq, '');
+assert.equal((await readParts(manual.bytes))[0].moq, '15000');
+assert.equal(parseCalc(manual.bytes).status, 'ok');
+assert.ok(validate({ ...data, parts: [{ ...part, moq: '10,5' }] }).some((e) => e.field === 'moq'));
+console.log('ручной MOQ: пересчёт и чтение из файла верны');

@@ -33,6 +33,8 @@ export const GROUPS = [
     f('setupTime', 'T29', 'Наладка, час', 'num', { req, min: 0.01 }),
     f('cycle', 'T31', 'Цикл обработки, сек.', 'num', { req, min: 0.01 }),
     f('box', 'T39', 'Кол-во в коробке, шт.', 'num', { req, min: 1 }),
+    // пусто — MOQ считает формула шаблона; число заменяет формулу, как при ручном вводе в Excel
+    f('moq', 'S37', 'MOQ, шт.', 'num', { min: 1, whole: true, manual: true }),
   ] },
   { title: 'Материал', fields: [
     f('material', 'CD31', 'Описание материала', 'text', { req }),
@@ -72,7 +74,10 @@ export function toBuildInput(data, defaults) {
   for (const x of COMMON) common[x.cell] = convert(x, data.common[x.id]);
   const parts = data.parts.map((p) => {
     const cells = {};
-    for (const g of GROUPS) for (const x of g.fields) cells[x.cell] = convert(x, p[x.id]);
+    for (const g of GROUPS) for (const x of g.fields) {
+      const v = convert(x, p[x.id]);
+      if (!x.manual || v !== null) cells[x.cell] = v; // пустое ручное поле не должно стирать формулу
+    }
     for (const l of LISTS) l.rows.forEach((row, i) => { for (const x of l.fields) cells[x.cell + row] = convert(x, p[l.id]?.[i]?.[x.id]); });
     return { article: String(p.article || '').trim(), cells };
   });
@@ -89,6 +94,7 @@ export function validate(data) {
     if (x.type !== 'num') return;
     const n = toNumber(v);
     if (!Number.isFinite(n)) bad('не число');
+    else if (x.whole && !Number.isInteger(n)) bad('целое число');
     else if (x.min !== undefined && n < x.min) bad(`не меньше ${x.min}`);
     else if (x.max !== undefined && n > x.max) bad(`не больше ${x.max}`);
   };
