@@ -123,6 +123,7 @@ header { background: #64748b; color: #fff; padding: 10px 20px; display: flex; al
     <div class="panel"><div class="head"><h2>Детали в КП без ответа клиента</h2><span class="sub" id="f-s" style="margin:0"></span></div><div class="tw" id="f-t"></div>
       <div class="hint" id="f-hint"></div></div>
     <div class="panel"><div class="head"><h2>По месяцам</h2><span class="sub" style="margin:0">Запросы по дате запроса, КП по дате выдачи. ВМ и часы в год.</span></div><div class="tw" id="f-m"></div></div>
+    <div class="panel" id="mach-panel" hidden><div class="head"><h2>По станкам</h2><span class="sub" style="margin:0">Тип станка и часы станка берутся из калькуляции. ВМ и часы в год.</span></div><div class="tw" id="f-mach"></div></div>
     <div class="panel" id="gaps-panel"><h2>Чего не хватает в данных</h2><ul class="f" id="f-gaps"></ul></div>
   </div>
 </div>
@@ -189,6 +190,13 @@ function render(D){
   D.months.forEach(x=>{cvm+=x.kp.vm;m+=`<tr><td>${esc(x.month)}</td><td class="r">${x.requests}</td><td class="r">${x.kp.parts}</td><td class="r">${f0(x.kp.vm)}</td><td class="r">${f0(cvm)}</td><td class="r">${f0(x.kp.hours)}</td></tr>`;});
   document.getElementById('f-m').innerHTML=m+'</tbody></table>';
 
+  const MS=[['До КП','requests'],['КП без ответа','kpOpen'],['КП выдано, за месяц','kpIssuedMonth'],['Номинации, за месяц','nominationsMonth']];
+  let mt='';
+  if(D.machines) MS.forEach(([name,key])=>{(D.machines[key]||[]).forEach(r=>{
+    const none=r.machine==='не указан', rate=r.machineHours>0?r.vm/r.machineHours:0;
+    mt+=`<tr><td>${name}</td><td>${none?'<span class="sub2">не указан</span>':esc(r.machine)}</td><td class="r">${r.parts}</td><td class="r">${f0(r.vm)}</td><td class="r">${none?'—':f0(r.machineHours)}</td><td class="r">${rate>0?'<b>'+f0(rate)+'</b>':'—'}</td></tr>`;});});
+  document.getElementById('mach-panel').hidden=!mt;
+  document.getElementById('f-mach').innerHTML=mt?'<table><thead><tr><th>Этап</th><th>Станок</th><th class="r">Деталей</th><th class="r">ВМ, ₽ в год</th><th class="r">Часы станка в год</th><th class="r">ВМ на час станка, ₽/ч</th></tr></thead><tbody>'+mt+'</tbody></table>':'';
   document.getElementById('gaps-panel').hidden=!D.gaps.length;
   document.getElementById('f-gaps').innerHTML=D.gaps.map(g=>'<li>'+esc(g.title)+': '+g.items.map(i=>link(i.id,i.title)).join('; ')+'</li>').join('');
 }

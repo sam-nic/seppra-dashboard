@@ -2,7 +2,7 @@
 """
 Воронка потока ПМО: собирает data/funnel.json из полей Planfix (seppra).
 Файлы калькуляций не читает: детали берёт из аналитики «Детали калькуляции» задачи «Клк»
-(пока не перенесены, из таблицы в поле «Результат проверки документов», 33636), итоги запроса из «ВМ в год» / «Часы в год».
+(пока не перенесены, из таблицы в поле «Результат проверки документов», 33636), «ВМ в год» запроса служит только для сверки.
 Решения по расчёту: созвон 18.11 (alfa 98031).
 """
 import html, json, os, re, time, urllib.request, urllib.error
@@ -27,7 +27,7 @@ NORMS = {                      # название строки справочн�
     'stockNormVm': 'Норма запаса',
     'convWindowMonths': 'Окно расчёта конверсии',
 }
-F_RESULT, F_VM, F_HOURS, F_KP, F_NOMINATION, F_PPP = 33636, 33638, 33644, 33420, 33534, 33640
+F_RESULT, F_VM, F_KP, F_NOMINATION, F_PPP = 33636, 33638, 33420, 33534, 33640
 
 # Статусы запроса
 ST_DRAFT, ST_DONE, ST_CANCELLED, ST_NOMINATION, ST_PROJECT, ST_KP = 0, 3, 7, 192, 193, 198
@@ -108,7 +108,7 @@ def load_parts():
     by_task, offset = {}, 0
     while True:
         page = api(f'datatag/{PARTS_DATATAG}/entry/list',
-                   {'offset': offset, 'pageSize': 100, 'fields': 'key,task,11520,11522,11524,11528'})
+                   {'offset': offset, 'pageSize': 100, 'fields': 'key,task,11520,11522,11524,11528,11544,11546,11548,11550'})
         if page.get('result') == 'fail':
             raise RuntimeError(f'аналитика деталей: {str(page)[:300]}')
         entries = page.get('dataTagEntries') or []
@@ -116,7 +116,8 @@ def load_parts():
             v = {c['field']['id']: c.get('value') for c in e.get('customFieldData') or []}
             by_task.setdefault((e.get('task') or {}).get('id'), []).append(
                 {'name': v.get(11520) or '', 'vm': v.get(11522) or 0, 'hours': v.get(11524) or 0,
-                 'price': v.get(11528) or ''})
+                 'price': v.get(11528) or '', 'machine': (v.get(11550) or {}).get('value') or '',
+                 'machineHours': v.get(11544) or 0, 'turnover': v.get(11546) or 0})
         if len(entries) < 100:
             return by_task
         offset += 100
@@ -149,11 +150,24 @@ def total(items):
             'hours': round(sum(i['hours'] for i in items), 1)}
 
 
+def by_machine(items):
+    """Срез по типу станка: детали, ВМ, часы станка, оборот. Детали без станка собраны в «не указан»."""
+    out = {}
+    for p in items:
+        m = out.setdefault(p.get('machine') or 'не указан', {'parts': 0, 'vm': 0, 'machineHours': 0, 'turnover': 0})
+        m['parts'] += 1
+        m['vm'] += p['vm']
+        m['machineHours'] += p.get('machineHours') or 0
+        m['turnover'] += p.get('turnover') or 0
+    return [{'machine': k, 'parts': v['parts'], 'vm': round(v['vm']), 'machineHours': round(v['machineHours'], 1),
+             'turnover': round(v['turnover'])} for k, v in sorted(out.items(), key=lambda kv: (kv[0] == 'не указан', kv[0]))]
+
+
 def build():
     today = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
     params = load_params()
 
-    fields = f'id,name,status,dateTime,counterparty,{F_VM},{F_HOURS},{F_KP},{F_NOMINATION},{F_PPP}'
+    fields = f'id,name,status,dateTime,counterparty,{F_VM},{F_KP},{F_NOMINATION},{F_PPP}'
     raw = [t for tpl in REQUEST_TEMPLATES for t in task_list(tpl, fields)]
 
     calcs = {}
@@ -166,7 +180,7 @@ def build():
             calcs[parent] = c
 
     tagged = load_parts()
-    requests, other_flows, mismatch = [], 0, []
+    requests, other_flows, mismatch, no_parts = [], 0, [], []
     for t in raw:
         status = t['status']['id']
         if status == ST_DRAFT:
@@ -178,13 +192,12 @@ def build():
         calc = calcs.get(t['id'])
         # аналитика, а для ещё не перенесённых калькуляций таблица в результате проверки
         parts = (tagged.get(calc['id']) or parse_parts(field(calc, F_RESULT))) if calc else []
-        vm, hours = field(t, F_VM), field(t, F_HOURS)
+        vm = field(t, F_VM)
         title = re.sub(r'^Запрос\s+', '', html.unescape(t['name']))
         if parts and vm and abs(sum(p['vm'] for p in parts) - vm) > max(1000, vm * 0.01):
-            mismatch.append(t['id'])
-            parts = []                                 # верим полям запроса
-        if not parts and vm:
-            parts = [{'name': 'все детали запроса', 'vm': vm, 'hours': hours or 0, 'price': ''}]
+            mismatch.append(t['id'])                   # считаем по деталям, расхождение показываем
+        if vm and not parts:                           # сумму без деталей не берём (решение: единица = деталь)
+            no_parts.append(t['id'])
         requests.append({
             'id': t['id'], 'title': title, 'status': status,
             'client': html.unescape((t.get('counterparty') or {}).get('name') or ''),
@@ -227,7 +240,14 @@ def build():
     project = [r for r in requests if r['status'] == ST_PROJECT]
     gaps = [
         {'title': 'КП выдано, а ВМ и часов нет: в суммы не попали',
-         'items': [ref(r) for r in requests if r['kp'] and not r['parts'] and r['kp'].year == today.year]},
+         'items': [ref(r) for r in requests if r['kp'] and not r['parts'] and r['id'] not in no_parts
+                   and r['kp'].year == today.year]},
+        {'title': 'Сумма в запросе есть, а разбивки по деталям нет: в суммы не попали',
+         'items': [ref(r) for r in requests if r['id'] in no_parts]},
+        {'title': 'Сумма по деталям расходится с суммой в запросе: посчитано по деталям',
+         'items': [ref(r) for r in requests if r['id'] in mismatch]},
+        {'title': 'Срез по станкам неполный: у деталей этих запросов нет типа станка (калькуляция в старом шаблоне). Появится после пересчёта в актуальном шаблоне',
+         'items': [ref(r) for r in requests if any(not p.get('machine') for p in r['parts'])]},
         {'title': 'В статусе «в Проекте», но без даты перевода в ППП',
          'items': [ref(r) for r in project if not r['ppp']]},
         {'title': 'Номинация или проект без даты номинации',
@@ -242,6 +262,9 @@ def build():
         'requests': dict(total(parts_of(before_kp)), count=len(before_kp),
                          noVm=sum(not r['parts'] for r in before_kp),
                          inflow=sum(in_month(r['created']) for r in requests)),
+        'machines': {'requests': by_machine(parts_of(before_kp)), 'kpOpen': by_machine(parts_of(waiting)),
+                     'kpIssuedMonth': by_machine(parts_of([r for r in requests if in_month(r['kp'])])),
+                     'nominationsMonth': by_machine(parts_of([r for r in requests if in_month(r['nomination'])]))},
         'kpOpen': kp_open,
         'kpOpenNoVm': sum(not r['parts'] for r in waiting),
         'kpIssuedMonth': total(parts_of([r for r in requests if in_month(r['kp'])])),
