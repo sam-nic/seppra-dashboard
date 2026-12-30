@@ -118,7 +118,11 @@
   .tabs { display:flex; gap:6px; align-items:center; margin-right:8px } .tabs button.on { background:var(--acc); border-color:var(--acc); color:#fff }
   .scroll { overflow-x:auto } table.agree { width:100%; border-collapse:collapse; font-size:13px } table.agree th { text-align:left; color:var(--mut); font-weight:400; font-size:12px; padding:4px 8px }
   table.agree td { padding:6px 8px; vertical-align:middle; white-space:nowrap } table.agree tr.first td { border-top:1px solid var(--line) } table.agree tr.alt td { color:var(--mut) }
-  table.agree td small { display:block; color:var(--mut) } table.agree td small.err { color:var(--err) } table.agree input { width:110px; margin:0 0 0 auto }
+  .modal.wide { width:min(820px,100%); max-height:100%; overflow:auto }
+  table.dest { width:100%; border-collapse:collapse; font-size:13px; margin:0 0 10px } table.dest th { text-align:left; color:var(--mut); font-weight:400; font-size:12px; padding:4px 8px } table.dest td { padding:6px 8px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere } table.dest td:first-child { width:44% }
+  a.tlink { color:var(--acc); text-decoration:underline }
+  .bulk { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:0 0 10px } .bulk label { display:flex; gap:8px; align-items:center; margin:0 } .bulk input { width:100px; margin:0 }
+  table.agree td small { display:block; color:var(--mut) } table.agree td small.err { color:var(--err) } table.agree input { width:84px; margin:0 0 0 auto }
   table.agree th.n, table.agree td.n { text-align:right; font-variant-numeric:tabular-nums } input.num { text-align:right; font-variant-numeric:tabular-nums }
   .clearable { position:relative; width:110px; margin-left:auto } table.agree .clearable input { width:100%; padding-right:26px }
   button.clear { position:absolute; right:4px; top:50%; transform:translateY(-50%); border:0; background:none; padding:2px 5px; font-size:12px; color:var(--mut) } button.clear:hover { color:var(--err) }
