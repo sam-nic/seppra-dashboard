@@ -29,6 +29,12 @@
   .part { user-select:none; -webkit-user-select:none }
   .bottom { position:relative; margin-top:auto; padding-top:3px }
   .side { display:flex; gap:8px; align-items:stretch }
+  /* узкое окно: вкладки остаются справа вверху, итоги уходят строкой ниже, по правому краю */
+  @media (max-width:1240px) {
+    header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 16px } .side { display:contents }
+    .side .tabs { grid-column:2; grid-row:1; justify-self:end; margin:0 } #totals { grid-column:1 / -1; justify-self:end; flex-wrap:wrap; justify-content:flex-end }
+    table.agree { font-size:12px } table.agree th, table.agree td { padding-left:4px; padding-right:4px } table.agree input, table.agree .clearable { width:72px } table.agree .clearable input { width:100%; padding-right:20px } button.price { min-width:0; padding-left:6px; padding-right:6px } table.agree td button:not(.price) { padding-left:6px; padding-right:6px; min-width:0 }
+  }
   .overlay { position:fixed; inset:0; z-index:40; background:rgba(20,30,50,.45); display:flex; align-items:center; justify-content:center; padding:16px }
   .modal { position:relative; background:var(--card-bg); border-radius:14px; padding:20px 22px; width:min(500px,100%); box-shadow:0 20px 50px rgba(20,30,60,.3) }
   .modal h2 { font-size:17px; margin:0 28px 8px 0 } .modal p { margin:0 0 14px; overflow-wrap:anywhere }
@@ -121,6 +127,7 @@
   .modal.wide { width:min(820px,100%); max-height:100%; overflow:auto }
   table.dest { width:100%; border-collapse:collapse; font-size:13px; margin:0 0 10px } table.dest th { text-align:left; color:var(--mut); font-weight:400; font-size:12px; padding:4px 8px } table.dest td { padding:6px 8px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere } table.dest td:first-child { width:44% }
   a.tlink { color:var(--acc); text-decoration:underline }
+  table.agree th small { display:block } .bulk h3 { margin:0 8px 0 0 } .bulk .all { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px 16px; margin-left:auto }
   .bulk { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:0 0 10px } .bulk label { display:flex; gap:8px; align-items:center; margin:0 } .bulk input { width:100px; margin:0 }
   table.agree td small { display:block; color:var(--mut) } table.agree td small.err { color:var(--err) } table.agree input { width:84px; margin:0 0 0 auto }
   table.agree th.n, table.agree td.n { text-align:right; font-variant-numeric:tabular-nums } input.num { text-align:right; font-variant-numeric:tabular-nums }
@@ -134,7 +141,7 @@
   .preview a.download { padding:7px 14px; border-radius:8px; background:var(--acc); color:#fff; text-decoration:none; font-size:14px }
   .preview iframe { flex:1; width:100%; border:1px solid var(--line); border-radius:8px; background:#fff }
   .docs { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto } #docsNote:not(:empty) { margin-top:8px }
-  button.view { background:#e7effd; border-color:#bcd0f7; color:var(--acc) } button.view:hover { border-color:var(--acc) }
+  button.view { background:#e7effd; border-color:#bcd0f7; color:var(--acc) } button.view:hover { border-color:var(--acc) } button.view:disabled, button.view:disabled:hover { background:var(--bg); border-color:var(--line); color:var(--mut); opacity:.6 }
 </style>
 </head>
 <body>
