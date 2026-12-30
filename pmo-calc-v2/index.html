@@ -128,11 +128,9 @@
   a.tlink { color:var(--acc); text-decoration:underline }
   table.agree th small { display:block } .bulk h3 { margin:0 -8px 0 0; align-self:center } .bulk .all { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px 16px; margin-left:auto }
   body.readonly #save, body.readonly #add, body.readonly .part .actions, body.readonly .handle, body.readonly .clearable button { display:none }
-  body.readonly .locked { cursor:not-allowed; background:#eceef2; border-color:#e0e3e9; color:#5d6577; box-shadow:none }
-  body.readonly button.locked.on, body.readonly .price.locked.on, body.readonly button.locked.primary { background:#8b95a9; border-color:#8b95a9; color:#fff }
-  body.readonly .locked:hover { border-color:#e0e3e9 }
-  button.only { background:#f59e0b; border:2px solid #b45309; color:#231300; border-radius:10px; padding:9px 18px; margin-right:auto; font-size:16px; font-weight:700; align-self:center; box-shadow:0 2px 8px rgba(180,83,9,.35) }
-  button.only:hover { border-color:#231300 } .onlyRow { margin:0 0 10px }
+  body.readonly .locked { cursor:default } body.readonly button.locked.off { opacity:.45 } /* цвета как в правке: видно, что выбрано */
+  button.only { background:#fff1cc; border:1px solid #e8c25a; color:#6b4a00; border-radius:8px; padding:4px 12px; margin-right:auto; font-size:13px; font-weight:600; align-self:center }
+  button.only:hover { border-color:#b45309 } .onlyRow { margin:0 0 10px }
   .bulk { display:flex; flex-wrap:wrap; gap:6px 24px; align-items:flex-start; justify-content:space-between; margin:0 0 10px }
   .bulk .hint { margin:0 0 0 auto; max-width:620px; text-align:right; font-size:12px; line-height:1.4; text-wrap:balance }
   button.price small { display:block; color:var(--mut); font-size:11px } .modal .ask { display:block; margin:0 } .modal .ask input { display:block; width:160px; margin:10px 0 0 auto }
@@ -155,6 +153,6 @@
 <main id="app">Загрузка…</main>
 <footer id="foot" hidden><div class="wrap"><div id="result"></div><div class="buttons"><button id="view" class="view">Посмотреть расчёт</button> <button id="save" class="primary">Сохранить калькуляцию в задачу</button></div></div></footer>
 <script src="env.js"></script>
-<script type="module" src="app.js?v=301226.1-30725c13"></script>
+<script type="module" src="app.js?v=301226.1-25d6c974"></script>
 </body>
 </html>
