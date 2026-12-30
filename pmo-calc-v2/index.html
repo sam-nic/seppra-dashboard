@@ -126,9 +126,10 @@
   .modal.wide { width:min(820px,100%); max-height:100%; overflow:auto }
   table.dest { width:100%; border-collapse:collapse; font-size:13px; margin:0 0 10px } table.dest th { text-align:left; color:var(--mut); font-weight:400; font-size:12px; padding:4px 8px } table.dest td { padding:6px 8px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere } table.dest td:first-child { width:44% }
   a.tlink { color:var(--acc); text-decoration:underline }
-  table.agree th small { display:block } .bulk h3 { margin:0 8px 0 0 } .bulk .all { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px 16px; margin-left:auto }
+  table.agree th small { display:block } .bulk h3 { margin:0 -8px 0 0; align-self:center } .bulk .all { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px 16px; margin-left:auto }
   body.readonly #save, body.readonly #add, body.readonly .part .actions, body.readonly .handle, body.readonly .clearable button { display:none }
   body.readonly button:disabled { opacity:.8; cursor:default }
+  .only { background:#fff1cc; border:1px solid #e8c25a; color:#6b4a00; border-radius:8px; padding:4px 12px; margin-right:auto; font-size:13px; font-weight:600; align-self:center }
   .bulk { display:flex; flex-wrap:wrap; gap:6px 24px; align-items:flex-start; justify-content:space-between; margin:0 0 10px }
   .bulk .hint { margin:0 0 0 auto; max-width:620px; text-align:right; font-size:12px; line-height:1.4; text-wrap:balance }
   button.price small { display:block; color:var(--mut); font-size:11px } .modal .ask { display:block; margin:0 } .modal .ask input { display:block; width:160px; margin:10px 0 0 auto }
@@ -151,6 +152,6 @@
 <main id="app">Загрузка…</main>
 <footer id="foot" hidden><div class="wrap"><div id="result"></div><div class="buttons"><button id="view" class="view">Посмотреть расчёт</button> <button id="save" class="primary">Сохранить калькуляцию в задачу</button></div></div></footer>
 <script src="env.js"></script>
-<script type="module" src="app.js?v=301226.1-d151b8fc"></script>
+<script type="module" src="app.js?v=301226.1-ab7a8be5"></script>
 </body>
 </html>
